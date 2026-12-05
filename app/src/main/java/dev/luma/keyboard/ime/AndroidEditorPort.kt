@@ -83,6 +83,42 @@ class AndroidEditorPort(
         // Reuse the existing span; never delete text and hope the replacement succeeds.
         return ic.setComposingRegion(cursor.toInt()-expected.length,cursor.toInt())
     }
+    override fun rewriteBefore(expected: String,replacement: String): Boolean {
+        val p=policy()
+        if(p.password || expected.length>64)return false
+        if(p.raw)return rewriteRaw(expected,replacement)
+        if(!p.compose)return false
+        val tick=ImePerformance.beginKey()
+        try {
+            val ic=connection() ?: return false
+            if(expected.isEmpty()) {
+                if(replacement.isEmpty())return true
+                // Never let a stray composing region swallow the first direct letter.
+                ic.finishComposingText();return ic.commitText(replacement,1)
+            }
+            if(ic.getTextBeforeCursor(expected.length,0)?.toString()!=expected)return false
+            var keep=expected.commonPrefixWith(replacement).length
+            if(keep>0 && Character.isHighSurrogate(expected[keep-1]))keep--
+            val remove=expected.length-keep;val add=replacement.substring(keep)
+            if(remove==0 && add.isEmpty())return true
+            ic.beginBatchEdit()
+            return try { (remove==0 || ic.deleteSurroundingText(remove,0)) && (add.isEmpty() || ic.commitText(add,1)) } finally { ic.endBatchEdit() }
+        } finally { ImePerformance.endSection(3,tick) }
+    }
+    /** TYPE_NULL editors only understand key events: send DEL per code point of the changed tail, then the new characters. */
+    private fun rewriteRaw(expected: String,replacement: String): Boolean {
+        if(replacement.any { Character.isSurrogate(it) })return false
+        if(expected.isNotEmpty()) {
+            // Many raw editors expose no text; when they do, it must match what we sent.
+            val seen=connection()?.getTextBeforeCursor(expected.length,0)?.toString()
+            if(!seen.isNullOrEmpty() && seen!=expected)return false
+        }
+        val keep=expected.commonPrefixWith(replacement).length.let { if(it>0 && Character.isHighSurrogate(expected[it-1])) it-1 else it }
+        val tail=expected.substring(keep)
+        repeat(tail.codePointCount(0,tail.length)) { sendKey(KeyEvent.KEYCODE_DEL) }
+        replacement.substring(keep).forEach(sendChar)
+        return true
+    }
     override fun replaceBefore(expected: String,replacement: String): Boolean {
         if(!policy().smartTyping)return false
         val ic=connection() ?: return false

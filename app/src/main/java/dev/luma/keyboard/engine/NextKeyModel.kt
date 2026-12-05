@@ -21,8 +21,9 @@ class NextKeyModel(words: List<LexiconWord>) {
         while(low<high){val middle=(low+high) ushr 1;val word=spellings[middle];if(word.startsWith(prefix) || word<prefix)low=middle+1 else high=middle}
         return (mass[low]-mass[start]).coerceAtLeast(0.0)
     }
+    /** Empty [raw] = word-start distribution (first-letter mass), so the first tap of a word is helped too. */
     fun predict(raw: String,language: InputLanguage,checkActive: ()->Unit={}): Map<Char,Double> {
-        if(raw.isEmpty() || raw.length>=64 || language.glideTag==null)return emptyMap()
+        if(raw.length>=64 || language.glideTag==null)return emptyMap()
         val values=LinkedHashMap<Char,Double>()
         val lower=raw.lowercase(Locale.ROOT)
         for(c in letters.getValue(language)) {

@@ -2,7 +2,7 @@
 
 Bàn phím Android cá nhân lấy cảm hứng từ trải nghiệm iPhone, triển khai bằng Kotlin, Custom View cho IME và Compose cho cài đặt. Không sử dụng mã nguồn, font hoặc hình emoji độc quyền của Apple.
 
-Phiên bản mã nguồn: **0.5.1** (bộ gõ, học cục bộ, kích thước và bảng dịch gọn; đã cài release trên Redmi và OPPO). GitHub Releases vẫn giữ APK0.4.1 theo yêu cầu; lần cập nhật này chỉ đẩy source, không tạo Release mới. Chưa tương đương toàn bộ tính năng hoặc chất lượng Gboard/iOS.
+Phiên bản mã nguồn: **0.6.1** (gõ không gạch chân, Telex trong thanh địa chỉ trình duyệt và ô raw, giao diện kiểu iOS 26 có nền kính, trackpad phím cách, thanh công cụ gói gọn, dịch kiểu Gboard có tùy chọn trực tuyến; đã cài release trên Redmi). GitHub Releases vẫn giữ APK0.4.1 theo yêu cầu; lần cập nhật này chỉ đẩy source, không tạo Release mới. Chưa tương đương toàn bộ tính năng hoặc chất lượng Gboard/iOS.
 
 ## Tải bản cài
 
@@ -70,7 +70,9 @@ Mã ứng dụng do dự án viết chưa được chọn giấy phép mã ngu�
 
 [Kiến trúc](docs/systems/architecture.md) · [Chạm thông minh/sửa dấu](docs/systems/smart-touch.md) · [Nhập liệu nâng cao](docs/systems/advanced-input.md) · [Tham khảo giao diện](docs/systems/ios-reference.md)
 
-## Dịch và cá nhân hóa0.5.1
+## Dịch và cá nhân hóa
+Trên nhánh iBBKey, bản dịch được xem trực tiếp ở bảng Dịch và chỉ đi vào ô nhập sau khi bấm **Chèn**. Bộ chọn nhớ cặp ngôn ngữ và danh sách gần đây, đồng thời đánh dấu gói có thể dùng ngoại tuyến.
+
 Dịch trong IME dùng [Google Translate](https://translate.google.com) qua [ML Kit on-device Translation](https://developers.google.com/ml-kit/language/translation). Tải gói theo thao tác rõ ràng (~30MB/ngôn ngữ), sau đó xử lý trên máy, không gửi câu nguồn/kết quả lên máy chủ hoặc lưu lịch sử. SDK gửi metrics và có thể cập nhật model theo [điều khoản ML Kit](https://developers.google.com/ml-kit/terms). Attribution chính thức từ bộ badge Google, giữ nguyên bitmap, chỉ dùng cạnh kết quả dịch; tài sản không thuộc giấy phép mã nguồn Luma. Bản dịch phù hợp giao tiếp thông thường, cần xem lại trước khi chèn.
 
 Học từ/cặp từ opt-in, chỉ lưu đếm có giới hạn trên máy và có xóa; không câu thô/app/người nhận, không password/incognito/email/URL/NO_SUGGESTIONS/số/paste/voice. Không có federated upload. Chiều cao dọc-ngang riêng, mặt phím/khe hàng/cỡ chữ, xem trước và reset. Phím cách dùng nhãn theo ngôn ngữ.

@@ -2,7 +2,7 @@
 
 Nguồn: hai bản yêu cầu tại `docs/requirements/`; bản master bổ sung được ưu tiên.
 `[ ]` chưa làm · `[~]` đang làm · `[x]` đã build và kiểm chứng theo phạm vi ghi trong STATUS.
-Tiến độ mới nhất:0.5.1/code14 release đã cài Redmi;120unit/build/lint đạt, dịch gọn sáng/tối/dọc/ngang và chèn thật đạt,19Telex native ở0.5.0, học/lưu/gợi ý/xóa và sizing controls đã chạy máy. OPPO SMS native sau sửa để user thử sau.
+Tiến độ mới nhất:0.6.0/code15 release đã cài Redmi; dịch kiểu Gboard (ghi thẳng vào ô, online bằng key user + offline), 122unit/build/lint0lỗi. Online thật chờ API key của user.
 
 Đã chạy chạm thật trên Redmi, theme live và xoay dọc/ngang trong fixture; lượt0.2 bổ sung các nhóm chức năng từ8ảnh Gboard. Ma trận ứng dụng, micro câu nói thật, quyền screenshot, hiệu năng, một tay trên máy và accessibility vẫn cần nghiệm thu riêng.
 
@@ -93,6 +93,8 @@ Tiến độ mới nhất:0.5.1/code14 release đã cài Redmi;120unit/build/lin
 
 ### Nhánh tùy biến `feature/flick-predictions`
 
+- [x] Hợp nhất hai commit Luma 0.6.1, kết hợp gõ trực tiếp với vuốt chọn từ, giữ giao diện Graphite và thanh công cụ. Tích hợp tách câu, cache phiên và chọn ngôn ngữ gần đây vào luồng dịch trên máy có bước Chèn.
+
 - [x] Gợi ý trên phím chữ và vuốt lên để chèn từ kèm dấu cách. Hỗ trợ Telex/VNI và English. Vuốt lên mặc định bật.
 - [x] Kiểm thử gõ thường, vuốt xuống ký hiệu, từ gợi ý đổi trong lúc vuốt và trường riêng tư. Kiểm thử trên Android Emulator với thao tác vuốt vào trình soạn thảo Android, cả sau dấu cách lẫn khi đang gõ tiền tố.
 - [x] Toolbar tùy chọn, phím `@` và `.` giữ để nhập phẩy, hai lớp ký hiệu giữ/vuốt xuống. JVM kiểm tra thứ tự, vùng chạm, ký hiệu và trường riêng tư. Android Emulator kiểm tra trạng thái Copy/Paste, Undo/Redo và nhập `@5#,` bằng cử chỉ trong EditText.
@@ -127,6 +129,47 @@ User đã chê bố cục0.5.0 cồng kềnh:0.5.1 thay thành toolbar40dp+sourc
 
 - [x] Theo yêu cầu mới: nhãn phím cách theo ngôn ngữ (Việt/Anh/Trung/Nhật/Nga và toàn catalog), giữ tìm emoji riêng, 120tests/build/lint và native Việt/Anh trong bảng dịch đã đạt; mapping toàncatalog được unit kiểm tra. Không đổi Enter/space behavior.
 - [x] Bản xem trước dịch tự cập nhật, hai dòng khi dựng dọc, giữ bản nháp khi chèn thất bại và đảo nhanh nguồn/đích. JVM kiểm tra nhập trong khi đang kiểm tra model, đổi chiều và kết quả cũ. Android Emulator xác nhận ML Kit thực tế Việt↔Anh, dịch offline và chèn vào trình soạn thảo ngoài bàn phím.
+
+## Dịch xịn như Gboard (0.6) — user chê dịch offline "cùi bắp"
+User chọn: chất lượng kém, phải bấm Chèn, ô chật, chọn ngôn ngữ bất tiện; hướng online khi có mạng (Cloud Translation API key của user), offline ML Kit khi mất mạng/tắt.
+- [~] Engine lai: Cloud Translation v2 bằng API key user nhập (công tắc, mặc định tắt) + fallback ML Kit; tách câu/giữ xuống dòng cho offline; trạng thái nguồn dịch rõ ràng. Code+unit (fake cloud: ưu tiên online, lỗi 403→offline, mất mạng→offline) đạt; offline native Redmi đạt. CHƯA chạy online thật: chờ user nhập API key.
+- [x] Ghi bản dịch trực tiếp vào ô của app dạng composing khi gõ (như Gboard), Return/Xong chốt và xóa nguồn; đổi app/field/đóng panel chốt hoặc bỏ an toàn. Native Redmi 0.6.0: Tôi yêu em→I love you live, Xong chốt, câu sau tự thêm dấu cách, đóng ‹ giữ bản dịch; unit field cũ không nhận text.
+- [x] Ô nguồn nhiều dòng (tối đa 3), bỏ preview cắt chữ; bộ chọn ngôn ngữ có Gần đây, Tự nhận diện (online), dấu gói đã tải; nhớ cặp ngôn ngữ. Native: picker có nhãn "ngoại tuyến", đảo Anh→Việt và nhớ cặp sau mở lại. Tự nhận diện chỉ hiện khi online bật+có key (chưa chạy thật).
+- [ ] Ô tìm kiếm trong bộ chọn ngôn ngữ (cần định tuyến phím Luma vào ô tìm).
+
+## Trackpad phím cách kiểu iOS (yêu cầu chi tiết của user)
+- [x] Giữ Space vượt ngưỡng (cấu hình được) vào trackpad, layout không đổi; kéo ngang di con trỏ bằng setSelection theo grapheme (dấu Việt/emoji/ZWJ), tốc độ thích ứng theo vận tốc ngón; không chèn dấu cách khi đã vào trackpad; nhả tay thoát; đồng bộ vị trí với editor (ExtractedText/onUpdateSelection), có selection sẵn thì thu về con trỏ; fallback phím mũi tên khi InputConnection hạn chế. Test đoạn dài, tiếng Việt, Việt-Anh, dấu câu, emoji, ô có selection sẵn; native trên app nhắn tin/trình duyệt/ghi chú.
+  Đã làm 0.6.0: engine/CursorTrackpad.kt (Graphemes, TrackpadMotion 9dp/ký tự, gain tới 4x, TrackpadCursor snapshot getSurroundingText/ExtractedText+setSelection, fallback DPAD); vuốt ngang trên Space vào trackpad ngay; ngưỡng giữ 150–800ms (mặc định 350) trong Lựa chọn ưu tiên; layout không đổi; CURSOR_END khi nhả/cancel. 127 unit (dấu Việt tổ hợp, ZWJ, cờ, Việt-Anh, chọn sẵn thu về). Native Redmi ô Gõ thử: vuốt chậm lùi 2 ký tự, vuốt nhanh về đầu, giữ+kéo phải 5 ký tự, không chèn dấu cách. Chưa thử native app nhắn tin/trình duyệt/ghi chú và ô có selection sẵn.
+
+## Phản hồi người dùng (Facebook, 2026-12-06)
+- [x] Gõ tiếng Việt không chạy trong ô tìm kiếm Bare Browser (ảnh: "chafo bạn" — Telex chỉ áp dụng một phần). Tìm inputType/imeOptions của ô đó, xem policy nào tắt compose (URL/NO_SUGGESTIONS/raw) và cho Telex chạy an toàn trong ô tìm kiếm/URL của trình duyệt.
+  Nguyên nhân đo trên Brave: thanh địa chỉ inputType=0x80011 (URL+NO_SUGGESTIONS) imeOptions=0x12000002 (GO+NO_EXTRACT+NO_PERSONALIZED_LEARNING) → policy.url tắt Telex hoàn toàn; inline autocomplete bôi chọn phần đuôi làm onUpdateSelection reset từ. Đã sửa (chưa native): `EditorPolicy.vietnameseInUrl`, `InputSession.urlLiteral` (tên miền/đường dẫn giữ nguyên, google.com không thành gôgle.com), bỏ qua inline autocomplete. BrowserFieldTest đạt. Ô TYPE_NULL giao cho phiên underline-fix (key event). Native 0.6.1 Brave+Chrome thanh địa chỉ: chaof banj→chào bạn, nguwowif vieetj→người việt, google/facebook giữ nguyên (restoreForeign+VietnameseSpelling). Chưa thử chính Bare Browser (máy không cài) và ô tìm kiếm trong trang web.
+- [x] Đưa nút Dịch/Clipboard/Voice/Viết tay lên thanh trên (toolbar kiểu Gboard, hiện khi chưa có gợi ý; có gợi ý thì thay bằng gợi ý). User chốt: nút Ngôn ngữ giữ ở dưới cho giống iPhone (dọc: góc trái dưới; ngang: đầu hàng dưới). Bản cuối: nhóm icon cố định mép phải thanh gợi ý (gợi ý từ tiếp theo gần như luôn có nên không thay thế). Native Redmi dọc: Dịch+Clipboard ở phải, quả cầu góc trái dưới.
+  Bản cuối theo yêu cầu 2 trường hợp: tắt Dải gợi ý → thanh trên là hàng nút chia đều (space-evenly, 2 nút thẳng 2 vạch); bật → 1 nút ⋯ đầu thanh, bấm mở hàng nút + ✕, gõ/chọn bất kỳ phím tự thu. Vạch ngăn gợi ý cố định. Native Redmi cả 2 trường hợp đã chụp (Luma-0.6.1-strip-on/tools/off.png). Test toolsAreARow…
+
+## Phản hồi mới về gõ (2026-12-06) — ưu tiên cao
+- [x] Lỗi gạch chân khi gõ: từ đang gõ hiện gạch chân (composing). Làm chế độ gõ không composing kiểu Laban Key: commit trực tiếp và thay từ bằng deleteSurroundingText+commitText khi bỏ dấu, có fallback cho editor không hỗ trợ; giữ Telex/VNI, undo, gợi ý.
+  0.6.1/code16: InputSession.directWrite + EditorPort.rewriteBefore (chỉ thay phần đuôi khác, kiểm getTextBeforeCursor, batch edit); lệch/editor từ chối → khóa direct cho ô đó, quay lại composing. onUpdateSelection kiểm chữ trước con trỏ thay cho candidatesEnd. Cài đặt › Bàn phím › "Gõ không gạch chân" (mặc định bật). DirectTypingTest 12 ca (JVM + EditText Robolectric), 142/142 unit, lint 0 lỗi. Native Redmi Gõ thử: "Tiếng việt"→"viết"→"đây" không gạch chân, gợi ý vẫn hiện (outputs/Luma-0.6.1-direct-typing*.png). Chưa thử native: app nhắn tin/web view/OPPO, glide, undo sửa từ.
+  Bổ sung (chưa build lại APK): ô raw TYPE_NULL gõ được Telex/VNI bằng DEL+ký tự (RawTelexTest 6 ca); direct chấp nhận vùng chọn tự điền phía sau từ của trình duyệt. 148/148 unit, lint 0 lỗi. Chưa thử native ô raw.
+- [x] Chạm phím thông minh kiểu iOS (user yêu cầu nghiên cứu công thức mở rộng vùng chạm theo ký tự kế tiếp): Bayes Gaussian×P(ký tự|tiền tố)^λ có mỏ neo; thêm xác suất chữ đầu từ, tính đồng bộ lúc chạm, tham số theo ngôn ngữ; bộ đo TouchFormulaResearchTest. Kết quả mô phỏng và công thức ở docs/systems/smart-touch.md. Chỉ kiểm JVM + build/lint; CHƯA cài/thử tay trên máy.
+- [ ] Học độ lệch chạm riêng từng người theo từng phím (cục bộ, bật/tắt/xóa được) và dùng bigram cho xác suất chữ đầu từ.
+- [x] Bỏ chữ tên ngôn ngữ ("Telex") ở thanh đề xuất khi chưa có gợi ý (user chê "phèn"). Chỉ kiểm build; chưa xem trên máy.
+- [ ] Thanh gợi ý/sửa từ chưa chuẩn như Laban Key (kể cả khi Laban chưa học): đánh giá lại nguồn từ điển/bigram tiếng Việt, xếp hạng theo ngữ cảnh, sửa lỗi gõ Telex sai phổ biến; học thói quen nhanh hơn (Laban ~1 tuần đạt ~95% đúng ý). Cần bộ đo chất lượng trước/sau.
+- [ ] Giao diện thanh gợi ý "không hay lắm": làm lại kiểu iOS/Laban (3 ô, ô giữa đậm, vạch ngăn, từ đang gõ trong ngoặc kép).
+
+## Hỏi thêm của user (2026-12-06)
+- [x] Kiểm tra một lượt độ nhạy/phản hồi: độ trễ chạm→vẽ/commit, rung/âm, jank khi gõ nhanh, glide, gợi ý; so ngưỡng iOS/Gboard và sửa điểm chậm. Đo 0.6.1 Redmi 120Hz gõ nhanh trong Brave: IME 200 khung, 0 jank, p50/p90/p99 5/5/6ms; jank chỉ ở màn Gõ thử Compose. Rung/âm phát trên key-down; đã cache Vibrator/AudioManager/VibrationEffect. Chưa đo độ trễ chạm→commit (cần bản debug probe).
+- [x] Tự động viết hoa đầu câu: tùy chọn đã có, đổi tên "Tự động viết hoa đầu câu". "Cảm ứng" → "Rung khi gõ"/"Cường độ rung".
+
+## Theme kính mờ iOS 26 (user gửi ảnh mẫu 2026-12-06)
+- [x] Theme tối "kính mờ" kiểu iOS 26: nền trong suốt/blur nhìn xuyên nội dung, phím bo tròn xám mờ không viền, chữ trắng, hàng emoji gần đây trên thanh gợi ý, "A/a" và "Return ↵" dạng chữ. Ảnh mẫu thêm (iOS 18 vs 26): khung bàn phím bo góc trên lớn, phím cách trống không chữ, Return chỉ icon ↵, vạch ngăn mảnh giữa 3 gợi ý, emoji/quả cầu góc trái dưới + mic góc phải dưới. Cần nghiên cứu blur cho cửa sổ IME (Android 12+ setBackgroundBlurRadius / RenderEffect) và fallback.
+  0.6.1: tùy chọn "Kiểu iOS 26" (Giao diện, mặc định bật): khung bo góc trên 22dp (outline clip, app nhìn xuyên ngoài góc), phím bo 8.5 không bóng đồng màu (sáng trắng/nền 222,224,230; tối 78,78,82/nền 36,36,38), phím cách trống, Return thường xám ↵ (hành động vẫn xanh), setBackgroundBlurRadius khi máy hỗ trợ. Nút công cụ chuyển về cuối phải, icon lưới 4 ô như SwiftKey/iOS 26. Ngang: quả cầu ra lề trái ngang hàng dưới (theo ảnh iOS 26 ngang). Native Redmi sáng/tối đã chụp (Luma-0.6.1-ios26-light/dark.png). Đợt 2: nền kính thật — root tint alpha 175/190 + setBackgroundBlurRadius 28dp khi isCrossWindowBlurEnabled (Redmi: supports_background_blur=1), view/panel không tô nền; bo đủ 4 góc; hàng emoji gần đây khi thanh trống. Native sáng/tối/ngang/bảng dịch đã chụp (Luma-0.6.1-glass-*.png). Trước đó còn: nền trong suốt thật + blur kiểu "kính" (chưa xác minh blur hiển thị trên Redmi), hàng emoji gần đây, bàn phím nổi cách mép như ảnh iOS 26 tối, ngang/bảng dịch/clipboard theo style mới.
+
+- [ ] Theme iOS 26 còn lại: chụp native hàng emoji gần đây, clipboard/giọng nói/viết tay trên nền kính; máy không hỗ trợ blur (Android <12/OPPO) dùng nền đặc — kiểm OPPO.
+
+## Bàn phím ngang gọn như iPhone
+- [x] User chê bố cục ngang "chán, chưa gọn": đối chiếu iPhone landscape (phím rộng, hàng thấp, phím chức năng hai bên/khoảng trống mép) và làm lại bố cục ngang; ảnh native trước/sau.
+  Theo ảnh mẫu iPhone user gửi: phone landscape vùng phím giữa, lề hai bên 10.5% (40–110dp), quả cầu đầu hàng dưới và mic/ABC cuối hàng dưới, bỏ footer; Dịch/Clipboard/Viết tay thành icon ở lề; khe ngang 4.5, chữ 20. Ảnh outputs/Luma-0.6.0-landscape-before/after.png. Unit landscape căn giữa/lề/quả cầu cùng hàng Space đạt. Chưa có mic trong ảnh vì voice máy đang tắt; chưa kiểm tablet/OPPO.
 
 ## Cập nhật theo yêu cầu sau0.5.1
 - [x] Cài cùng APK0.5.1 release lên OPPO bằng install-r; xác minh version/chữ ký/SHA và giữ dữ liệu, không dùng debug/uninstall/UTP hoặc đụng SMS. Đã cài thành công, version14/0.5.1/non-debug/SHA APK khớp, firstInstallTime giữ nguyên, Luma mặc định và Settings mở được; không nghiệm thu lại toàn bộ tính năng/SMS trên OPPO.

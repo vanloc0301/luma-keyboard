@@ -53,10 +53,10 @@ class LumaInputMethodService : InputMethodService() {
     private val queuedKeys=ArrayDeque<String>()
     private var glideDecoder: GlideDecoder?=null
     private var glideLanguage: InputLanguage?=null
-    private var nextKeyModel: NextKeyModel?=null
-    private var nextKeyTag: String?=null
+    @Volatile private var nextKeyModel: NextKeyModel?=null
+    @Volatile private var nextKeyTag: String?=null
+    private var touchPriorCache: Pair<String,Map<Char,Double>>?=null
     private var touchJob: Job?=null
-    private var touchRequest=0L
     private var wordAdvisor: WordSuggestions?=null
     private var contextualAdvisor: ContextSuggestions?=null
     private lateinit var learningStore: LearningStore
@@ -64,6 +64,10 @@ class LumaInputMethodService : InputMethodService() {
     private val learningContext=LearningContext()
     private val learningEvents=kotlinx.coroutines.channels.Channel<LearningEvent>(128)
     private var learningCursor=-1
+    private var selectionStart=-1
+    private var selectionEnd=-1
+    private var trackpad: TrackpadCursor?=null
+    private var trackpadFallback=false
     private var wordsTag: String?=null
     private var lexicon=emptyList<LexiconWord>()
     private var appliedDark: Boolean?=null
@@ -129,7 +133,7 @@ class LumaInputMethodService : InputMethodService() {
             val changed=p.language!=preferences.language
             if(changed) { learningContext.reset();session.finish();clearConversion();showLetters();session.language=p.language;generation++ }
             val inkChanged=p.handwritingTag!=preferences.handwritingTag
-            preferences=p;session.autoCap=p.autoCap && !p.language.kana && p.language!=InputLanguage.CHINESE_PINYIN;session.doubleSpace=p.doubleSpace;session.autoSpacePunctuation=p.options.autoSpacePunctuation;session.deleteOfferedWord=p.options.deleteGlideWord;session.composeWords=p.language.glideTag!=null
+            preferences=p;session.autoCap=p.autoCap && !p.language.kana && p.language!=InputLanguage.CHINESE_PINYIN;session.doubleSpace=p.doubleSpace;session.autoSpacePunctuation=p.options.autoSpacePunctuation;session.deleteOfferedWord=p.options.deleteGlideWord;session.composeWords=p.language.glideTag!=null;session.directWrite=p.options.directTyping
             clipboardMonitor.update(p.options.clipboardEnabled,p.options.clipboardScreenshots,p.options.topToolbar)
             refreshPasteAvailability()
             if(!p.options.voiceEnabled && voice?.showing==true)showLetters()
@@ -154,8 +158,8 @@ class LumaInputMethodService : InputMethodService() {
             imeWindow.attributes=params
             if(Build.VERSION.SDK_INT>=30)imeWindow.setDecorFitsSystemWindows(false)
         }
-        val root=ImeInsetFrame(this);rootView=root;appliedDark=null;appliedSurface=null
-        val keys=IosKeyboardView(this);keyboard=keys
+        val root=ImeInsetFrame(this);rootView=root;appliedDark=null;appliedSurface=null;appliedStyle=null
+        val keys=IosKeyboardView(this);keyboard=keys;keys.setTouchPriorSource { currentTouchPriors() }
         keys.repository=emojiRepository;keys.onKey=::handleKey;keys.onFeedback=::feedback;keys.onGlide=::handleGlide
         keys.onFlickWord=::acceptFlickWord
         keys.onDismissRequested={ if(preferences.options.swipeToDismiss && isInputViewShown)requestHideSelf(0) }
@@ -193,6 +197,7 @@ class LumaInputMethodService : InputMethodService() {
         selectionCollapsed=attribute?.initialSelStart==attribute?.initialSelEnd
         hasSelection=(attribute?.initialSelStart ?: -1)>=0 && (attribute?.initialSelEnd ?: -1)>=0 && !selectionCollapsed
         clipboardHasContent=false
+        selectionStart=attribute?.initialSelStart ?: -1;selectionEnd=attribute?.initialSelEnd ?: -1;trackpad=null
         session.autoCap=preferences.autoCap && !preferences.language.kana && preferences.language!=InputLanguage.CHINESE_PINYIN;session.doubleSpace=preferences.doubleSpace
         if(session.language!=preferences.language) session.language=preferences.language
         adviceRaw="";advice=WordAdvice(emptyList());lastShiftAt=0;keyboard?.resetTouchState();updateUi()
@@ -211,8 +216,12 @@ class LumaInputMethodService : InputMethodService() {
         hasSelection=newSelStart>=0 && newSelEnd>=0 && !selectionCollapsed
         val externalMove=!selectionCollapsed || newSelEnd!=learningCursor && (newSelStart!=oldSelStart || newSelEnd!=oldSelEnd)
         if(newSelStart!=newSelEnd || newSelEnd!=learningCursor)learningContext.reset()
-        learningCursor=newSelEnd
-        if(session.compositionText.isNotEmpty() && (newSelStart!=candidatesEnd || newSelEnd!=candidatesEnd)) { session.selectionChanged();clearConversion() }
+        learningCursor=newSelEnd;selectionStart=newSelStart;selectionEnd=newSelEnd
+        // Direct-typed words have no composing span (candidates = -1): verify the editor text instead of span positions.
+        // Browsers inline-autocomplete by selecting a suffix right after the composing word: that is not a cursor move.
+        val inlineAutocomplete=candidatesEnd>=0 && newSelStart==candidatesEnd && newSelEnd>newSelStart
+        val moved=if(session.directWord)!session.directIntact(newSelStart,newSelEnd)else !inlineAutocomplete && (newSelStart!=candidatesEnd || newSelEnd!=candidatesEnd)
+        if(session.compositionText.isNotEmpty() && moved) { session.selectionChanged();clearConversion() }
         if(session.compositionText.isEmpty()) {
             if(oldSelStart!=newSelStart || oldSelEnd!=newSelEnd)session.allowContextEdit()
             session.refreshCaps()
@@ -291,8 +300,10 @@ class LumaInputMethodService : InputMethodService() {
             }
             key=="PICKER" -> getSystemService(InputMethodManager::class.java).showInputMethodPicker()
             key=="SETTINGS" -> { session.finish();startActivity(Intent(this,SettingsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));requestHideSelf(0) }
-            key=="FINISH" || key=="CURSOR_START" -> session.finish()
-            key.startsWith("CURSOR:") -> { val steps=key.substringAfter(':').toIntOrNull() ?: 0;repeat(kotlin.math.abs(steps)) { session.move(if(steps<0) -1 else 1) } }
+            key=="FINISH" -> session.finish()
+            key=="CURSOR_START" -> { session.finish();beginTrackpad() }
+            key=="CURSOR_END" -> { trackpad=null;trackpadFallback=false;session.selectionChanged() }
+            key.startsWith("CURSOR:") -> moveTrackpad(key.substringAfter(':').toIntOrNull() ?: 0)
             key.startsWith("EMOJI:") -> {
                 val emoji=key.substringAfter(':');session.insertEmoji(emoji)
                 if(!session.policy.noLearning) scope.launch { store.rememberEmoji(emoji) }
@@ -467,12 +478,54 @@ class LumaInputMethodService : InputMethodService() {
             flickRaw=raw
             flickContext=if(flickWords.isEmpty())emptyList() else prior.orEmpty()
             keyboard?.setFlickWords(flickWords,raw)
-            if(o.checkSpelling && raw.isNotEmpty()) {
+            if(o.checkSpelling && raw.isNotEmpty() && !session.directWord) {
                 val marked=android.text.SpannableString(raw)
                 if(result.misspelled)marked.setSpan(android.text.style.SuggestionSpan(this@LumaInputMethodService,result.words.filterNot { it==raw }.toTypedArray(),android.text.style.SuggestionSpan.FLAG_MISSPELLED or android.text.style.SuggestionSpan.FLAG_EASY_CORRECT),0,raw.length,android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                 currentInputConnection?.setComposingText(marked,1)
             }
         }
+    }
+    /** Snapshot the text around the selection once per gesture; moves are then exact setSelection calls. */
+    private fun beginTrackpad() {
+        trackpad=null;trackpadFallback=false
+        val ic=currentInputConnection ?: return
+        if(session.policy.raw || session.policy.password){trackpadFallback=true;return}
+        trackpad=runCatching { snapshotTrackpad(ic) }.getOrNull()
+        if(trackpad==null)trackpadFallback=true
+    }
+    private fun snapshotTrackpad(ic: android.view.inputmethod.InputConnection): TrackpadCursor? {
+        val window=4000
+        if(Build.VERSION.SDK_INT>=31) ic.getSurroundingText(window,window,0)?.let { around ->
+            if(around.offset>=0 && around.selectionStart>=0 && around.selectionEnd>=0)
+                return TrackpadCursor(around.text.toString(),around.offset,around.offset+around.selectionStart,around.offset+around.selectionEnd)
+        }
+        val extracted=ic.getExtractedText(android.view.inputmethod.ExtractedTextRequest().apply { hintMaxChars=1;hintMaxLines=1 },0)
+        val start=if(extracted!=null && extracted.startOffset>=0 && extracted.selectionStart>=0) extracted.startOffset+extracted.selectionStart else selectionStart
+        val end=if(extracted!=null && extracted.startOffset>=0 && extracted.selectionEnd>=0) extracted.startOffset+extracted.selectionEnd else selectionEnd
+        if(start<0 || end<0)return null
+        val low=minOf(start,end);val high=maxOf(start,end)
+        val before=ic.getTextBeforeCursor(window,0)?.toString() ?: return null
+        val selected=if(high>low) ic.getSelectedText(0)?.toString() ?: return null else ""
+        if(selected.length!=high-low || before.length>low)return null
+        val after=ic.getTextAfterCursor(window,0)?.toString() ?: return null
+        return TrackpadCursor(before+selected+after,low-before.length,start,end)
+    }
+    private fun moveTrackpad(steps: Int) {
+        if(steps==0)return
+        val ic=currentInputConnection ?: return
+        val cursor=trackpad
+        if(cursor!=null) {
+            val target=cursor.move(steps)
+            if(ic.setSelection(target,target)) {
+                selectionStart=target;selectionEnd=target
+                // Near the snapshot boundary of a very long text: re-read around the new position.
+                if(cursor.atSnapshotEdge) trackpad=runCatching { snapshotTrackpad(ic) }.getOrNull() ?: cursor
+                return
+            }
+            trackpad=null;trackpadFallback=true
+        }
+        // Restricted editors (terminals, games, some web views): arrow keys never edit text.
+        repeat(kotlin.math.abs(steps).coerceAtMost(40)) { session.move(if(steps<0) -1 else 1) }
     }
     private fun clearConversion() {
         clearTouchPriors()
@@ -579,7 +632,7 @@ class LumaInputMethodService : InputMethodService() {
         }
     }
     private fun clearTouchPriors() {
-        touchRequest++;touchJob?.cancel();touchJob=null;keyboard?.setTouchPriors(emptyMap())
+        touchJob?.cancel();touchJob=null;touchPriorCache=null
     }
     private fun loadNextKeyModel(language: InputLanguage): NextKeyModel? {
         val tag=language.glideTag ?: return null
@@ -587,19 +640,21 @@ class LumaInputMethodService : InputMethodService() {
         loadWords(language)
         return NextKeyModel(lexicon).also {nextKeyModel=it;nextKeyTag=tag}
     }
+    /** Only warms the lexicon model off the UI thread; priors themselves are computed at tap time (see currentTouchPriors). */
     private fun requestTouchPriors() {
         clearTouchPriors()
-        val language=preferences.language
-        val raw=session.composer.rawText
-        if(!preferences.options.smartTouch || !session.policy.smartTyping || session.policy.noLearning || raw.isEmpty() || language.glideTag==null)return
-        val field=generation;val request=touchRequest
-        touchJob=scope.launch {
-            val values=withContext(worker) {
-                val context=currentCoroutineContext();context.ensureActive()
-                loadNextKeyModel(language)?.predict(raw,language){context.ensureActive()}.orEmpty()
-            }
-            if(field==generation && request==touchRequest && language==preferences.language && raw==session.composer.rawText && preferences.options.smartTouch && session.policy.smartTyping && !session.policy.noLearning)keyboard?.setTouchPriors(values)
-        }
+        val language=preferences.language;val tag=language.glideTag ?: return
+        if(!preferences.options.smartTouch || nextKeyTag==tag)return
+        touchJob=scope.launch(worker) { loadNextKeyModel(language) }
+    }
+    /** Called by the keyboard view on each letter tap: ~26 binary searches over the lexicon, cached per prefix. */
+    private fun currentTouchPriors(): Map<Char,Double> {
+        val language=preferences.language;val tag=language.glideTag ?: return emptyMap()
+        if(translator!=null || !preferences.options.smartTouch || !session.policy.smartTyping || session.policy.noLearning)return emptyMap()
+        val model=nextKeyModel?.takeIf { nextKeyTag==tag } ?: return emptyMap()
+        val key=tag+"|"+session.composer.rawText
+        touchPriorCache?.let { if(it.first==key)return it.second }
+        return runCatching { model.predict(session.composer.rawText,language) }.getOrDefault(emptyMap()).also { touchPriorCache=key to it }
     }
     private fun loadWords(language: InputLanguage) {
         val tag=language.glideTag ?: return
@@ -634,7 +689,7 @@ class LumaInputMethodService : InputMethodService() {
             session.finish()
             val before=currentInputConnection?.getTextBeforeCursor(1,0)?.toString().orEmpty()
             if(before.isNotEmpty() && !before.last().isWhitespace())session.insertLiteral(" ")
-            session.offerWord(words.first());candidates=words;candidateKind="glide"
+            session.offerWord(words.first(),startDirect=true);candidates=words;candidateKind="glide"
             keyboard?.setCandidates(words);refreshGlideFlicks();updateUi()
         }
     }
@@ -754,6 +809,31 @@ class LumaInputMethodService : InputMethodService() {
         val tick=ImePerformance.beginKey()
         try { applyUi() } finally { ImePerformance.endSection(1,tick) }
     }
+    private var appliedStyle: Pair<Boolean,Boolean>?=null
+    /** iOS 26: rounded top corners (app shows through the IME window outside them) and a blurred backdrop where supported. */
+    private fun applyGlass(enabled: Boolean) {
+        val root=rootView ?: return
+        val radius=if(enabled)22f*resources.displayMetrics.density else 0f
+        root.outlineProvider=object: android.view.ViewOutlineProvider() {
+            // All four corners: the bottom pair follows the rounded display like iOS 26.
+            override fun getOutline(view: View,outline: android.graphics.Outline) { outline.setRoundRect(0,0,view.width,view.height,radius) }
+        }
+        root.clipToOutline=enabled;root.invalidateOutline()
+        if(Build.VERSION.SDK_INT>=31) runCatching {
+            val w=window?.window ?: return@runCatching
+            val blur=enabled && getSystemService(android.view.WindowManager::class.java).isCrossWindowBlurEnabled
+            w.setBackgroundBlurRadius(if(blur)(28*resources.displayMetrics.density).toInt() else 0)
+            keyboard?.glass=blur
+        }
+        if(Build.VERSION.SDK_INT<31 || !enabled)keyboard?.glass=false
+        root.setBackgroundColor(keyboard?.surfaceColor ?: Color.TRANSPARENT)
+        glassPanels()
+    }
+    /** Panels drop their own opaque fill so the translucent root tint and blur show through. */
+    private fun glassPanels() {
+        if(keyboard?.glass!=true)return
+        inkPanel?.setBackgroundColor(Color.TRANSPARENT);clipPanel?.setBackgroundColor(Color.TRANSPARENT);voice?.view?.setBackgroundColor(Color.TRANSPARENT)
+    }
     private fun applyUi() {
         captureAllowed=translator==null && isInputViewShown && !session.policy.noLearning && preferences.options.clipboardEnabled
         if(translator!=null)translator?.updatePreferences(preferences)
@@ -761,11 +841,14 @@ class LumaInputMethodService : InputMethodService() {
             session.policy,session.shifted,session.capsLock,session.shifted && (lastShiftAt>0 || session.capsLock))
         keyboard?.setEditingState(toolbarEditorAllowed(),hasSelection,clipboardHasContent)
         val dark=preferences.theme.isDark(resources.configuration.uiMode)
+        val style=dark to (preferences.options.ios26Style && preferences.theme!=KeyboardTheme.GRAPHITE)
+        if(appliedStyle!=style){appliedStyle=style;applyGlass(style.second)}
         val surface=keyboard?.surfaceColor ?: if(dark) Color.rgb(51,51,51) else Color.rgb(213,215,223)
         if(appliedSurface!=surface)rootView?.setBackgroundColor(surface)
         inkPanel?.setPalette(dark)
         clipPanel?.palette(dark)
         voice?.view?.palette(dark)
+        glassPanels()
         if(appliedDark!=dark || appliedSurface!=surface)window?.window?.let { w ->
             @Suppress("DEPRECATION")
             w.navigationBarColor=surface
@@ -780,11 +863,21 @@ class LumaInputMethodService : InputMethodService() {
         super.onConfigurationChanged(newConfig)
         keyboard?.requestLayout();updateUi()
     }
+    // Resolved once: feedback runs on every key-down, before the key is processed.
+    private val audio by lazy { getSystemService(AudioManager::class.java) }
+    @Suppress("DEPRECATION") private val vibrator by lazy { (getSystemService(VIBRATOR_SERVICE) as Vibrator).takeIf { it.hasVibrator() } }
+    private val amplitudeControl by lazy { vibrator?.hasAmplitudeControl()==true }
+    private var tick: VibrationEffect?=null
+    private var tickStrength=-1
     private fun feedback() {
-        if(preferences.sound) getSystemService(AudioManager::class.java).playSoundEffect(AudioManager.FX_KEY_CLICK,preferences.options.soundVolume/100f)
+        if(preferences.sound) audio.playSoundEffect(AudioManager.FX_KEY_CLICK,preferences.options.soundVolume/100f)
         if(preferences.haptics) {
-            @Suppress("DEPRECATION") val vibrator=getSystemService(VIBRATOR_SERVICE) as Vibrator
-            if(vibrator.hasVibrator()) vibrator.vibrate(VibrationEffect.createOneShot(8,if(vibrator.hasAmplitudeControl()) preferences.hapticStrength*255/100 else VibrationEffect.DEFAULT_AMPLITUDE))
+            val device=vibrator ?: return
+            if(tick==null || tickStrength!=preferences.hapticStrength) {
+                tickStrength=preferences.hapticStrength
+                tick=VibrationEffect.createOneShot(8,if(amplitudeControl) (tickStrength*255/100).coerceIn(1,255) else VibrationEffect.DEFAULT_AMPLITUDE)
+            }
+            device.vibrate(tick)
         }
     }
     override fun onDestroy() { captureAllowed=false;translator?.close();translator=null;voice?.close();voice=null;if(::clipboardMonitor.isInitialized)clipboardMonitor.close();scope.cancel();handwriting?.close();worker.close();keyboard=null;inkPanel=null;clipPanel=null;rootView=null;super.onDestroy() }

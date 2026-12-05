@@ -116,7 +116,7 @@ class SettingsActivity : ComponentActivity() {
                             }
                             Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
                                 Group("TẤT CẢ BÀN PHÍM") {
-                                    Toggle("Tự động viết hoa",prefs.autoCap) { scope.launch { store.save(prefs.copy(autoCap=it)) } }
+                                    Toggle("Tự động viết hoa đầu câu",prefs.autoCap) { scope.launch { store.save(prefs.copy(autoCap=it)) } }
                                     Separator()
                                     Toggle("Xem trước ký tự",prefs.preview) { scope.launch { store.save(prefs.copy(preview=it)) } }
                                     Separator()
@@ -147,6 +147,8 @@ class SettingsActivity : ComponentActivity() {
                             Group("CHỦ ĐỀ BÀN PHÍM") {
                                 Choices(KeyboardTheme.entries,prefs.theme,KeyboardTheme::label) { scope.launch { store.save(prefs.copy(theme=it)) } }
                             }
+                            Group("") { Toggle("Kiểu iOS 26",prefs.options.ios26Style) { scope.launch { store.save(prefs.copy(options=prefs.options.copy(ios26Style=it))) } } }
+                            Footnote("Khung bo góc, phím bo tròn không bóng, phím cách trống, Return dạng ↵ và nền mờ (Android 12+ nếu máy hỗ trợ làm mờ).")
                             Group("KÍCH THƯỚC") {
                                 Stepper("Chiều cao khi dựng dọc",prefs.rowHeight,42,76,2,"${prefs.rowHeight*100/54}%") { scope.launch { store.save(prefs.copy(rowHeight=it)) } }
                                 Separator()
@@ -176,7 +178,7 @@ class SettingsActivity : ComponentActivity() {
                             Footnote("Học từ trên máy mặc định bật và giúp xếp hạng gợi ý vuốt lên cùng Tự động sửa. Bàn phím chỉ lưu tần suất từ và cặp từ. Bỏ qua mật khẩu, chế độ riêng tư, email, địa chỉ web, ô yêu cầu tắt gợi ý, văn bản dán và giọng nói. Bạn có thể tắt hoặc xóa dữ liệu học bất cứ lúc nào.")
                             Group("TỰ ĐỘNG SỬA LỖI") {
                                 Toggle("Tự động sửa",o.autoCorrection) { scope.launch { store.save(prefs.copy(options=o.copy(autoCorrection=it))) } };Separator()
-                                Toggle("Tự động viết hoa",prefs.autoCap) { scope.launch { store.save(prefs.copy(autoCap=it)) } }
+                                Toggle("Tự động viết hoa đầu câu",prefs.autoCap) { scope.launch { store.save(prefs.copy(autoCap=it)) } }
                             }
                             Group("CHÍNH TẢ VÀ NGỮ PHÁP") {
                                 SettingsLink("Trình kiểm tra chính tả mặc định","") { runCatching { startActivity(Intent("android.settings.SPELL_CHECKER_SETTINGS")) }.onFailure { android.widget.Toast.makeText(this@SettingsActivity,"Mở Cài đặt hệ thống → Ngôn ngữ → Kiểm tra chính tả để chọn Luma",android.widget.Toast.LENGTH_LONG).show() } };Separator()
@@ -204,14 +206,14 @@ class SettingsActivity : ComponentActivity() {
                             Group("") {
                                 Toggle("Âm thanh",prefs.sound) { scope.launch { store.save(prefs.copy(sound=it)) } }
                                 Separator()
-                                Toggle("Cảm ứng",prefs.haptics) { scope.launch { store.save(prefs.copy(haptics=it)) } }
+                                Toggle("Rung khi gõ",prefs.haptics) { scope.launch { store.save(prefs.copy(haptics=it)) } }
                             }
-                            if(prefs.haptics) Group("") { Stepper("Cường độ cảm ứng",prefs.hapticStrength,5,100,5,"${prefs.hapticStrength}%") { scope.launch { store.save(prefs.copy(hapticStrength=it)) } } }
+                            if(prefs.haptics) Group("") { Stepper("Cường độ rung",prefs.hapticStrength,5,100,5,"${prefs.hapticStrength}%") { scope.launch { store.save(prefs.copy(hapticStrength=it)) } } }
                             if(prefs.sound) Group("") { Stepper("Âm lượng",prefs.options.soundVolume,0,100,5,"${prefs.options.soundVolume}%") { scope.launch { store.save(prefs.copy(options=prefs.options.copy(soundVolume=it))) } } }
                             Footnote("Cường độ rung phụ thuộc phần cứng và cài đặt rung của điện thoại.")
                         } else if(screen==5) {
                             Footnote("Học thói quen mặc định tắt. Khi bạn bật trong Chỉnh sửa và đề xuất, Luma lưu tần suất từ/cặp từ cục bộ, không lưu nguyên câu hoặc gửi model lên mạng; có công tắc dừng và nút Xóa từ đã học. Không học từ ô nhạy cảm, dữ liệu dán hay giọng nói.")
-                            Footnote("Dịch ngay trên bàn phím dùng Google Translate qua ML Kit, xử lý văn bản trên thiết bị. Gói dịch khoảng30MB/ngôn ngữ chỉ tải khi bạn chọn; SDK có thể tải cập nhật và gửi số liệu sử dụng/hiệu năng cho Google. Không gửi câu nguồn hoặc bản dịch lên máy chủ, không lưu lịch sử dịch. Đóng bảng dịch/đổi ô nhập sẽ xóa bản nháp.\n\nDịch tự động do Google Translate cung cấp; Google không bảo đảm độ chính xác, độ tin cậy, tính thương mại, sự phù hợp cho mục đích cụ thể hoặc việc không xâm phạm quyền. Hãy kiểm tra bản dịch trước khi chèn.\n\nhttps://translate.google.com · developers.google.com/ml-kit/terms")
+                            Footnote("Dịch trên bàn phím mặc định dùng Google Translate qua ML Kit trên thiết bị. Gói dịch khoảng30MB/ngôn ngữ chỉ tải khi bạn chọn; SDK có thể tải cập nhật và gửi số liệu sử dụng/hiệu năng cho Google. iBBKey chỉ dịch trên máy, không lưu lịch sử dịch và chỉ chèn bản dịch khi bạn chọn Chèn.\n\nDịch tự động do Google Translate cung cấp; Google không bảo đảm độ chính xác, độ tin cậy, tính thương mại, sự phù hợp cho mục đích cụ thể hoặc việc không xâm phạm quyền. Hãy kiểm tra bản dịch trước khi chèn.\n\nhttps://translate.google.com · developers.google.com/ml-kit/terms")
                             Footnote("Từ/cụm từ bạn tự thêm được lưu trong Từ điển cá nhân. Lịch sử bảng nhớ tạm mặc định tắt; khi bật, văn bản và ảnh sao chép mới được lưu cục bộ trong1giờ hoặc đến khi bạn xóa mục ghim. Quyền ảnh chỉ dùng cho tùy chọn lưu ảnh chụp màn hình mới. Không gửi clipboard lên mạng.")
                             Footnote("Nội dung gõ, Pinyin, Kana và vuốt được xử lý trên thiết bị. Luma không ghi nhật ký nội dung gõ, không lưu nét viết và không học từ trường mật khẩu. Tùy chọn và emoji gần đây được lưu cục bộ.\n\nGiọng nói tiếng Việt dùng VietASR/Sherpa-ONNX; các ngôn ngữ khác dùng Vosk trên máy. Micro chỉ mở sau khi bạn cấp quyền và nhấn Bắt đầu nghe; ẩn bàn phím, đổi ô nhập hoặc nhấn Hủy sẽ dừng. Không lưu audio, không gửi âm thanh hoặc bản chép lời lên mạng. Mô hình Việt có sẵn; mô hình ngôn ngữ khác chỉ tải từ alphacephei.com khi bạn chọn Tải. Máy chủ tải mô hình có thể thấy địa chỉ IP và thông tin kết nối.\n\nViết tay dùng Google ML Kit Digital Ink. Mô hình (~20 MB/ngôn ngữ) được tải khi bạn chọn Tải mô hình; sau đó nhận dạng ngoại tuyến. SDK liên hệ Google để tải/cập nhật mô hình và gửi số liệu hiệu năng, sử dụng cùng thông tin thiết bị theo điều khoản ML Kit. Nội dung nét viết và kết quả nhận dạng được xử lý trên máy. Quyền Internet phục vụ tải mô hình Vosk và SDK này.\n\nĐiều khoản: developers.google.com/ml-kit/terms")
                             Group("") {
@@ -397,8 +399,11 @@ class SettingsActivity : ComponentActivity() {
     if(o.flickSymbols || o.symbolHints)Group("") { Stepper("Độ nhạy vuốt",o.flickThreshold,12,48,6,if(o.flickThreshold<=18)"Cao"else if(o.flickThreshold<=30)"Bình thường"else"Thấp") { change(o.copy(flickThreshold=it)) } }
     Group("THAO TÁC") {
         Stepper("Thời gian chạm và giữ",o.longPressDelay,200,800,20,"${o.longPressDelay} mili giây"){change(o.copy(longPressDelay=it))};Separator()
-        Toggle("Xóa nguyên từ vừa vuốt",o.deleteGlideWord){change(o.copy(deleteGlideWord=it))}
+        Stepper("Giữ phím cách để di con trỏ",o.trackpadDelay,150,800,50,"${o.trackpadDelay} mili giây"){change(o.copy(trackpadDelay=it))};Separator()
+        Toggle("Xóa nguyên từ vừa vuốt",o.deleteGlideWord){change(o.copy(deleteGlideWord=it))};Separator()
+        Toggle("Gõ không gạch chân",o.directTyping){change(o.copy(directTyping=it))}
     }
+    Footnote("Gõ không gạch chân ghi chữ thẳng vào ô và sửa dấu tại chỗ như Laban Key. Nếu ô nhập không cho sửa an toàn, Luma tự quay lại cách gõ có gạch chân. Tiếng Trung/Nhật và bản dịch luôn dùng gạch chân.")
 }
 
 @Composable private fun FontOptions(o: TypingOptions,change: (TypingOptions)->Unit) {

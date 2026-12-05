@@ -3,6 +3,7 @@ package dev.luma.keyboard.translation
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Color
+import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.text.*
 import android.view.View
@@ -29,16 +30,21 @@ class TranslationPanel(context: Context): LinearLayout(context) {
     private val density=resources.displayMetrics.density
     private var dark=false
     private val ink get()=if(dark)Color.WHITE else Color.rgb(20,20,24)
+    private val secondaryInk get()=if(dark)Color.LTGRAY else Color.DKGRAY
+    private val selectionColor get()=if(dark)Color.rgb(130,185,255) else Color.rgb(0,102,214)
     private var popup: PopupWindow?=null
     private var source="vi"
     private var target="en"
     private var translated=""
+    var recentSources=emptyList<String>()
+    var recentTargets=emptyList<String>()
+    var offlineLanguages=emptySet<String>()
     private var status=TranslationStatus.CHECKING
     private var message=""
     private val toolbar=LinearLayout(context)
     private val back=button("‹"){onClose()}.apply {contentDescription="Đóng bảng dịch";textSize=28f}
-    private val from: TextView=button("Tiếng Việt"){pick(from,true)}
-    private val to: TextView=button("Tiếng Anh"){pick(to,false)}
+    private val from: TextView=button("Tiếng Việt"){pick(true)}
+    private val to: TextView=button("Tiếng Anh"){pick(false)}
     private val swap=button("⇄"){onSwap()}.apply {contentDescription="Đảo ngôn ngữ dịch";textSize=20f}
     private val action=button("Chèn") {
         when(status) {
@@ -64,7 +70,9 @@ class TranslationPanel(context: Context): LinearLayout(context) {
         editor.hint="Nhập văn bản cần dịch";editor.contentDescription="Văn bản cần dịch";editor.textSize=16f
         editor.inputType=InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
         editor.imeOptions=android.view.inputmethod.EditorInfo.IME_FLAG_NO_ENTER_ACTION
-        editor.showSoftInputOnFocus=false;editor.filters=arrayOf(InputFilter.LengthFilter(1000));editor.setSingleLine(true)
+        editor.showSoftInputOnFocus=false;editor.filters=arrayOf(InputFilter.LengthFilter(TranslationDraft.LIMIT))
+        editor.isSingleLine=false;editor.setHorizontallyScrolling(false);editor.minLines=1;editor.minimumHeight=dp(44)
+        editor.gravity=Gravity.START or Gravity.CENTER_VERTICAL
         editor.setPadding(dp(12),dp(2),dp(40),dp(2))
         editor.addTextChangedListener(object: TextWatcher {
             override fun beforeTextChanged(s: CharSequence?,start: Int,count: Int,after: Int){}
@@ -74,8 +82,8 @@ class TranslationPanel(context: Context): LinearLayout(context) {
                 onText()
             }
         })
-        sourceBox.addView(editor,FrameLayout.LayoutParams(-1,-1))
-        sourceBox.addView(clearSource,FrameLayout.LayoutParams(dp(40),-1,Gravity.END));addView(sourceBox,LayoutParams(-1,dp(44)))
+        sourceBox.addView(editor,FrameLayout.LayoutParams(-1,-2))
+        sourceBox.addView(clearSource,FrameLayout.LayoutParams(dp(40),-1,Gravity.END));addView(sourceBox,LayoutParams(-1,-2))
         meta.gravity=Gravity.CENTER_VERTICAL;meta.setPadding(dp(8),dp(5),dp(4),dp(5))
         meta.minimumHeight=dp(28)
         addView(meta,LayoutParams(-1,-2).apply {topMargin=dp(3)})
@@ -136,16 +144,32 @@ class TranslationPanel(context: Context): LinearLayout(context) {
         expanded.addView(ImageView(context).apply {setImageResource(if(dark)R.drawable.google_translate_attribution_white else R.drawable.google_translate_attribution);scaleType=ImageView.ScaleType.FIT_CENTER;contentDescription="Powered by Google Translate"},LayoutParams(dp(150),dp(18)).apply {gravity=Gravity.END})
         showPopup(PopupWindow(expanded,dp(300),dp(208),false),expanded,output)
     }
-    private fun pick(anchor: View,isSource: Boolean) {
-        val body=LinearLayout(context).apply {orientation=VERTICAL}
-        val scroll=ScrollView(context).apply {addView(body)};val window=PopupWindow(scroll,dp(260),dp(250),false)
-        TranslationLanguages.all.forEach {language ->body.addView(button(language.label+if(language.code==if(isSource)source else target)" ✓" else "") {window.dismiss();if(isSource)onSource(language.code)else onTarget(language.code)}.apply {setTextColor(this@TranslationPanel.ink)},LayoutParams(-1,dp(48)))}
-        showPopup(window,scroll,anchor)
+    private fun popupWidth()=(if(width>0)width else resources.displayMetrics.widthPixels)-dp(12)
+    private fun pick(isSource: Boolean) {
+        val selected=if(isSource)source else target
+        val body=LinearLayout(context).apply {orientation=VERTICAL;setPadding(0,dp(4),0,dp(4))}
+        val scroll=ScrollView(context).apply {addView(body)}
+        val window=PopupWindow(scroll,popupWidth(),minOf(dp(320),(resources.displayMetrics.heightPixels*.45f).toInt()),false)
+        fun header(text: String)=body.addView(TextView(context).apply {this.text=text;textSize=12f;typeface=Typeface.DEFAULT_BOLD;setTextColor(secondaryInk);setPadding(dp(16),dp(10),dp(16),dp(4))},LayoutParams(-1,-2))
+        fun row(code: String) {
+            val line=LinearLayout(context).apply {gravity=Gravity.CENTER_VERTICAL;setPadding(dp(16),0,dp(16),0);isClickable=true;isFocusable=true
+                setOnClickListener {window.dismiss();if(isSource)onSource(code)else onTarget(code)}
+                contentDescription=TranslationLanguages.label(code)+(if(code==selected)", đang chọn" else "")+(if(code in offlineLanguages)", có gói ngoại tuyến" else "")}
+            line.addView(TextView(context).apply {text=TranslationLanguages.label(code);textSize=16f;setTextColor(if(code==selected)selectionColor else ink);if(code==selected)typeface=Typeface.DEFAULT_BOLD},LayoutParams(0,-2,1f))
+            if(code in offlineLanguages)line.addView(TextView(context).apply {text="ngoại tuyến";textSize=11f;setTextColor(secondaryInk)},LayoutParams(-2,-2).apply {marginEnd=dp(8)})
+            if(code==selected)line.addView(TextView(context).apply {text="✓";textSize=16f;setTextColor(selectionColor)})
+            body.addView(line,LayoutParams(-1,dp(46)))
+        }
+
+        val recent=(if(isSource)recentSources else recentTargets).filter {TranslationLanguages.known(it)}
+        if(recent.isNotEmpty()){header("GẦN ĐÂY");recent.forEach(::row)}
+        header("TẤT CẢ NGÔN NGỮ");TranslationLanguages.all.forEach {row(it.code)}
+        showPopup(window,scroll,toolbar,dp(6))
     }
-    private fun showPopup(window: PopupWindow,view: View,anchor: View) {
+    private fun showPopup(window: PopupWindow,view: View,anchor: View,offsetX: Int=0) {
         popup?.dismiss();view.background=GradientDrawable().apply {setColor(if(dark)Color.rgb(45,45,48)else Color.WHITE);cornerRadius=dp(12).toFloat()}
         window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));window.isOutsideTouchable=true;window.elevation=dp(8).toFloat();window.inputMethodMode=PopupWindow.INPUT_METHOD_NOT_NEEDED
-        popup=window;window.showAsDropDown(anchor)
+        popup=window;window.showAsDropDown(anchor,offsetX,0)
     }
     fun palette(value: Boolean) {
         dark=value;setBackgroundColor(if(dark)Color.rgb(51,51,51)else Color.rgb(213,215,223))
@@ -159,6 +183,7 @@ class TranslationPanel(context: Context): LinearLayout(context) {
     fun applyOrientation(){
         val landscape=resources.configuration.orientation==Configuration.ORIENTATION_LANDSCAPE
         toolbar.layoutParams.height=dp(if(landscape)36 else 40)
+        editor.maxLines=if(landscape)2 else 3
         output.maxLines=if(landscape)1 else 2
         requestLayout()
     }

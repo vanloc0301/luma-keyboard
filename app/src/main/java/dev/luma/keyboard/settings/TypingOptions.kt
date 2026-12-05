@@ -37,5 +37,9 @@ data class TypingOptions(
     val topToolbar: Boolean=true,
     val symbolHints: Boolean=false,
     val atKeyInsteadOfEmoji: Boolean=false,
-    val swipeToDismiss: Boolean=true
+    val swipeToDismiss: Boolean=true,
+    val trackpadDelay: Int=350,
+    val directTyping: Boolean=true,
+    /** iOS 26 look: rounded keyboard top, uniform rounder keys without shadow, blank space, grey ↵ return. */
+    val ios26Style: Boolean=true
 )

@@ -1,25 +1,64 @@
-# Chạm phím thông minh — 0.4.0
+# Chạm phím thông minh (mở rộng vùng chạm vô hình)
 
-Mục tiêu là giải mã ký tự tại ranh giới hai phím bằng tọa độ chạm và ngữ cảnh từ đang soạn, độc lập với gợi ý/tự sửa từ. Đây là triển khai riêng, không khẳng định biết thuật toán iOS hiện hành.
+Giao diện phím không đổi. Chỉ cách hiểu một cú chạm gần ranh giới phím thay đổi theo ký tự có khả năng xuất hiện tiếp theo. Đây là kỹ thuật "key-target resizing" kiểu iOS, không phải gợi ý từ.
 
-## Mô hình và giới hạn
-NextKeyModel dùng tổng trọng số tần suất của các từ có tiền tố phù hợp trong corpus offline (~20 nghìn từ/ngôn ngữ). Chuỗi đã sắp xếp và prefix sums cho phép tìm khối lượng bằng binary search; không dựng trie lớn. Telex/VNI thử từng chữ qua VietnameseComposer.render để dấu và biến âm không bị coi như ký tự Latin thường. Worker nhận snapshot raw/language/epoch, hủy khi đổi ngữ cảnh, không IPC đọc editor hoặc học lịch sử gõ.
+## Công thức
+Với cú chạm (x, y) rơi vào phím `p`, mỗi phím `k` lân cận được chấm điểm:
 
-TouchDecoder kết hợp khoảng cách Gaussian và log xác suất có giới hạn. Bảo vệ vùng tâm ±30% chiều rộng/cao; chỉ lấn tối đa18% chiều ngang/12% chiều dọc, phải hơn xác suất phím gốc1,5lần và đạt score margin0,10. Không đổi kích thước nhìn thấy. Không áp dụng phím chức năng, số, tìm emoji, password/email/URL/incognito hoặc ngôn ngữ thiếu corpus. Khi ngữ cảnh không chắc hoặc chưa có model, dùng vùng tĩnh. Vuốt ký hiệu vẫn dựa phím vật lý. Tùy chọn “Chạm phím thông minh” bật mặc định, hoạt động cả khi tắt gợi ý/tự sửa.
+```
+score(k) = -½·((x−cx_k)/(σx·w_k))² − ½·((y−cy_k)/(σy·h_k))²  +  λ·ln( (P(k|tiền tố) + φ·Pmax) / ((1+φ)·Pmax) )
+```
 
-## Sửa dấu từ đã chốt
-Sau xóa dấu cách hoặc đặt lại con trỏ, lần gõ tiếp theo có thể mở lại từ Việt ngay trước con trỏ. VietnameseComposer.restore phân tích Unicode NFC/NFD thành raw Telex/VNI có kiểm tra roundtrip. AndroidEditorPort xác minh selection, suffix và offset, rồi setComposingRegion ngay trên chữ cũ; không xóa/chèn lại. Giới hạn64ký tự, từ chối vị trí không rõ, selection, trường nhạy cảm và một số token URL/code. Xóa liên tục vẫn xóa grapheme. Ví dụ: viề → Space → Delete → s = viế.
+- Vế trái là xác suất vị trí: phân phối Gaussian quanh tâm phím, có độ lệch chuẩn tỷ lệ với kích thước phím.
+- Vế phải là xác suất ngôn ngữ, lũy thừa λ, có sàn φ để chữ ít gặp vẫn gõ được.
+- `P(k|tiền tố)` lấy từ `NextKeyModel`: tổng tần suất các từ trong từ điển bắt đầu bằng `tiền tố+k`. Với Telex/VNI, tiền tố được render (tiếng Việt có dấu) trước khi tra. Khi tiền tố rỗng, mô hình dùng phân bố chữ đầu từ.
 
-## Kiểm chứng
-97 bài JVM/Robolectric; native OPPO7 kiểm tra chạm thông minh và11 kiểm tra sửa dấu. Mô phỏng closed-loop seeded15.360 điểm chạm trên cụm từ đã chọn: Anh669→420lỗi ký tự (263cứu/14đổi nhầm), Việt507→368 (178cứu/39đổi nhầm). Chuỗi đã giải mã trước đó được hồi tiếp vào model; không dùng tiền tố đáp án. Không suy ra độ chính xác người thật hoặc ngang iOS từ mô phỏng này. JSON trong docs/qa.
+**Ràng buộc an toàn** (mỏ neo, theo Gunawardana và cộng sự, IUI 2010):
+1. Chạm trong ô giữa ±`anchor` (theo tỷ lệ kích thước phím) thì luôn ra đúng phím đó.
+2. Phím `k` chỉ được chọn khi cú chạm nằm trong phím `k` nới thêm `growX`/`growY`, tức không bao giờ nhảy qua hẳn một phím.
+3. Phải có `P(k) > minRatio · P(p)` và `score(k) > score(p) + margin`.
 
-## Hiệu năng
-Lớp phím tĩnh ghi bằng RenderNode API29+ và chọn một trong3variant thường/Shift/Caps; header và trạng thái nhấn vẽ riêng, shadow không vẽ đè hai lần. Vô hiệu cache khi geometry/prefs/policy/config đổi; candidate-only update không ghi lại body. Canvas software/API26, cursor mode và các panel khác dùng đường vẽ trực tiếp. Không cache văn bản editor. Debug probe chỉ đếm/timing, release no-op. Bài API26 kiểm tra dựng/vẽ/gõ sau đổi candidate/theme; máy thật kiểm tra glyph và trạng thái nhấn.
+## Tham số (`TouchParams.forLanguage`)
+| Tham số | Telex/VNI | Latin (English…) |
+|---|---|---|
+| anchor | 0.30 | 0.20 |
+| σx / σy | 0.40 / 0.38 | 0.40 / 0.38 |
+| λ | 0.38 | 0.60 |
+| φ | 0.025 | 0.025 |
+| margin | 0.10 | 0.25 |
+| growX / growY | 0.18 / 0.12 | 0.30 / 0.20 |
+| minRatio | 1.5 | 1.5 |
 
-## Nguồn nghiên cứu
-- [Fowler et al., CHI2015 — smart touch keyboard và closed-loop evaluation](https://research.google/pubs/effects-of-language-modeling-and-its-personalization-on-touchscreen-typing-performance/)
-- [Google Research — Spatial Model Personalization in Gboard](https://research.google/pubs/spatial-model-personalization-in-gboard/)
-- [Android RenderNode](https://developer.android.com/reference/android/graphics/RenderNode)
-- [Android FrameMetrics](https://developer.android.com/reference/android/view/FrameMetrics)
+## Cách đo (`TouchFormulaResearchTest`, chạy với `LUMA_TOUCH_RESEARCH=1`)
+- **Dữ liệu:** từ lấy mẫu theo tần suất từ `glide/vi.tsv` và `glide/en.tsv`; tiếng Việt chuyển sang phím Telex thô.
+- **Bàn phím:** lưới tỷ lệ phím iPhone (cao/rộng 1.35).
+- **Nhiễu chạm:** Gaussian, 4 mức:
+  - low: σ 0.20w/0.14h
+  - mid: 0.28w/0.18h
+  - high: 0.36w/0.24h
+  - thumb: như mid, kèm lệch xuống 0.12h
+- **Vòng kín:** ngữ cảnh dùng các phím đã giải mã, không dùng chữ đúng.
+- **Tối ưu:** trên lưới tham số, với tập train (corpus seed 11) và tập kiểm tra riêng (corpus seed 29). Hàm mục tiêu = lỗi phím trung bình ở các mức low/mid/thumb + 0.5 × tỷ lệ chạm đúng bị đổi sai.
 
-Nguồn mô tả nguyên lý/đo lường; tham số và giới hạn ở đây là quyết định của Luma. Chưa dùng cá nhân hóa vị trí chạm hoặc thu thập dữ liệu gõ.
+### Kết quả trên tập kiểm tra (lỗi phím → sau; lỗi từ → sau)
+| | Phím thường | Công thức cũ | + chữ đầu từ | Tham số mới (chỉ English) |
+|---|---|---|---|---|
+| Telex mid | 7.94% | 5.92% | **5.40%** | (5.34%, gây hỏng nhiều hơn → không dùng) |
+| Telex thumb | 9.20% | 6.90% | **6.31%** | |
+| Telex từ, mid | 31.1% | 22.7% | **20.8%** | |
+| English mid | 7.99% | 4.74% | 4.42% | **3.83%** |
+| English thumb | 9.25% | 5.48% | 5.07% | **4.42%** |
+| English từ, mid | 29.7% | 17.3% | 16.2% | **13.8%** |
+| low (cả hai) | ~1.1% | 0.5–0.8% | 0.5–0.65% | 0.52% |
+
+Đây là mô phỏng, không phải đo trên người thật. Chạm thật có lệch hệ thống theo từng người và từng tư thế cầm.
+
+## Thay đổi so với 0.6.0
+- Có xác suất cho chữ đầu từ. Trước đây phím đầu tiên của mỗi từ không được hỗ trợ.
+- Xác suất được tính đồng bộ ngay lúc chạm, có cache theo tiền tố. Trước đây chúng được xóa ở mỗi phím rồi tính lại bất đồng bộ, nên khi gõ nhanh có thể giải mã với bảng rỗng.
+- Tham số tách theo ngôn ngữ.
+
+## Hướng tiếp theo
+- Học độ lệch chạm riêng của từng người cho từng phím, chỉ lưu trên máy và có thể tắt hoặc xóa (Yin và cộng sự, 2013). Mức "thumb" cho thấy lệch hệ thống làm lỗi tăng rõ.
+- Đưa ngữ cảnh từ trước (bigram) vào xác suất chữ đầu từ.
+- Đo trên máy thật bằng cách ghi tọa độ chạm ẩn danh trong màn Gõ thử, không lưu nội dung.

@@ -1,6 +1,21 @@
-# Dịch trong IME —0.5
+# Dịch trong IME
 
-Google ML Kit on-device Translation17.0.3; danh sách ngôn ngữ từ TranslateLanguage, >=50. Model tải explicit qua Wi-Fi/current; ~30MB/ngôn ngữ, tiếng Anh pivot theo SDK. Không cloud fallback hoặc gửi text để dịch. SDK có modelupdates và metrics theo terms, công bố ở UI/privacy/README. Official attribution PNG giữ nguyên từ zip Google, chỉ dùng theo branding. Chưa full chất lượng Gboard/Cloud.
+## Cấu hình iBBKey trên nền Luma 0.6.1
+
+- Máy dịch dùng ML Kit 17.0.3 và chỉ tải gói khi người dùng chọn. Phần Google Cloud Translation v2 được mô tả dưới đây thuộc upstream. Bản iBBKey không có đường gửi văn bản qua mạng để dịch.
+- Tích hợp tách câu/dòng và cache 128 đoạn trong bộ nhớ, xóa cache khi đóng bảng. Nguồn tối đa 2.000 ký tự, ô nguồn hiện tối đa ba dòng ở dọc hoặc hai dòng ở ngang. Nhớ cặp và ngôn ngữ gần đây, đánh dấu gói đã tải.
+- Bản dịch hiện trong vùng xem trước và chỉ chèn sau thao tác của người dùng. Dùng kiểm tra phiên ô nhập và phiên bản bản nháp. Nếu ứng dụng không nhận văn bản, bản nháp và kết quả giữ lại để thử lại.
+
+## Lịch sử upstream 0.6 (kiểu Gboard)
+
+- Engine lai: `CloudTranslationEngine` (Cloud Translation v2, key user nhập ở Cài đặt › Dịch, công tắc mặc định tắt, cần mạng VALIDATED) → fallback `LocalTranslationEngine` (ML Kit). Lỗi 400/401/403/429/timeout/mất mạng hiện trạng thái màu cam và dịch offline nếu có gói. Nguồn "Tự nhận diện" chỉ khi online sẵn sàng; offline đoán theo chữ viết (`TranslationLanguages.guess`).
+- Offline: `SentenceSplitter` tách câu/dòng, giữ khoảng trắng; cache LRU 128 câu. Giới hạn nguồn 2000 ký tự. Debounce 280ms.
+- Host: bản dịch là composing text trong ô của app (`session.offerWord`), tự thêm dấu cách nếu ký tự trước con trỏ không phải khoảng trắng. Xong/Return/‹/đổi field chốt (`finishComposingText`); X xóa cả nguồn lẫn composing; app tự chốt → `hostCommitted()` xóa nguồn.
+- UI: toolbar 40dp (ngang 36) + nguồn 1–3 dòng (ngang 2) + dòng trạng thái 22dp chỉ khi có kết quả/lỗi; picker rộng toàn panel với Gần đây (4), nhãn "ngoại tuyến", nhớ cặp trong `TranslationSettings`.
+- Tests: TranslationTest (splitter, live compose/Xong/X/hostCommitted/field cũ, online ưu tiên + fallback 403/mất mạng). Native Redmi 0.6.0 offline: Tôi yêu em→I love you, good morning/how are you→Chào buổi sáng bạn thế nào, picker, đảo, settings. Online thật chưa chạy (chờ key).
+
+
+Google ML Kit on-device Translation17.0.3; danh sách ngôn ngữ từ TranslateLanguage, >=50. Model tải explicit qua Wi-Fi/current; ~30MB/ngôn ngữ, tiếng Anh pivot theo SDK. Không cloud fallback hoặc gửi text để dịch. SDK có modelupdates và metrics theo terms, công bố ở UI/privacy/README. Official attribution PNG giữ nguyên từ zip Google, chỉ dùng theo branding. (Phần dưới là ghi chú 0.5 lịch sử.)
 
 KeyboardTranslator giữ EditableInputConnection và InputSession riêng; mọi phím/emoji/cursor/glide/CJK đi vào nguồn nội bộ, chỉ Insert/Return với kết quả đúng token+field mới chèn host. Callback model/translate có cancellation/version/field guards; editor generation mới đóng/wipe draft. Không lưu lịch sử hoặc học từ bảng dịch. Model tải SDK không cung cấp cancel thực; Hủy chờ bỏ kết quả và nói rõ task có thể tiếp tục. Timeout/error có trạng thái thử lại; client close khi rời panel. Pinyin dùng cùng worker/decoder với IME, không mở nativeglobal decoder ở hai thread.
 

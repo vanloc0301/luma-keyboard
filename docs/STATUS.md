@@ -1,5 +1,19 @@
-# Luma0.5.1/code14 — đã cài release trên Redmi và OPPO
-Ngày2026-12-05. User vừa yêu cầu cài OPPO và đẩy source GitHub, không tạo Release. OPPO đã cài xong, source đang rà soát trước commit/push; latest binary vẫn v0.4.1.
+# Luma 0.6.1/code16 — gõ không gạch chân, gõ Việt trong trình duyệt, thanh công cụ trên; đã cài Redmi
+Ngày 2026-12-06. Đã commit 25f6a40 và push main lên GitHub (gồm 0.6.0–0.6.1); không tạo tag/Release, Release vẫn 0.4.1. APK outputs/LumaKeyboard-0.6.1-release.apk SHA c34035ff884fc9cfd7f4874e69d3fabf04065c6595d77085e716133727da5538, ký khóa release, install -r Redmi.
+
+## Tích hợp Luma 0.6.1 vào iBBKey
+
+- Hợp nhất `25f6a40` và `b8abbaf`. Giữ iBBKey Graphite, vuốt từ, thanh công cụ riêng và học cục bộ. Thêm gõ trực tiếp có kiểm tra nội dung, Telex trong ô địa chỉ, trackpad và vùng chạm mới của Luma; phần bo phím/giao diện mới chỉ áp dụng ở chủ đề ngoài Graphite.
+- Dịch trên máy giữ bước **Chèn** của iBBKey. Tích hợp bộ chia câu và cache trong phiên, ô nguồn nhiều dòng, danh sách gần đây, nhớ cặp đã chọn và nhãn gói ngoại tuyến. Mã upstream dùng Cloud Translation v2 khi người dùng cấu hình key; nhánh iBBKey dùng ML Kit cho dịch văn bản.
+- Kiểm chứng bản hợp nhất bằng APK debug 0.6.1: JVM 167 đạt và một benchmark nghiên cứu bỏ qua theo mặc định, lint 0 lỗi (41 cảnh báo), Android Emulator API 36 đạt 7 bài IME. Thử bổ sung ô địa chỉ nhận `tieengs → tiếng`, dịch Việt→Anh bằng model ML Kit rồi đảo chiều khi tắt mạng và chèn `chào buổi sáng` vào ô đích. Chưa cài hoặc thử trên điện thoại thật.
+
+## Tính năng upstream 0.6.1
+- Gõ không composing (directWrite + rewriteBefore), ô raw TYPE_NULL gõ Telex bằng key event (phiên underline-fix). Native Gõ thử: không gạch chân.
+- Trình duyệt: thanh địa chỉ báo inputType 0x80011/imeOptions 0x12000002 (Brave, Chrome). `EditorPolicy.vietnameseInUrl`, `InputSession.urlLiteral` (tên miền/đường dẫn giữ nguyên), `restoreForeign` + `VietnameseSpelling` (từ không phải âm tiết Việt về phím gốc khi cách/dấu URL — hiện CHỈ ô URL), bỏ qua inline autocomplete. Native Brave + Chrome: chào bạn, người việt, google, facebook đều đúng.
+- Thanh trên: Dịch/Clipboard/Voice/Viết tay thành nhóm icon cố định mép phải thanh gợi ý (42dp/nút); quả cầu ở dưới (dọc góc trái, ngang đầu hàng dưới). Bỏ chữ "Telex" trên thanh.
+- Chạm phím thông minh kiểu iOS (phiên underline-fix, docs/systems/smart-touch.md) — chưa thử tay.
+- Cài đặt: "Tự động viết hoa đầu câu" (đã có, đổi tên cho rõ), "Rung khi gõ"/"Cường độ rung" thay "Cảm ứng".
+- 152/152 unit, assembleRelease + lintRelease 0 lỗi.
 
 ## Nhánh tùy biến vuốt lên / 2026-12-06
 
@@ -104,22 +118,17 @@ Ngày2026-12-05. User vừa yêu cầu cài OPPO và đẩy source GitHub, khôn
 - Dịch MLKit17.0.3 >=50ngôn ngữ, downloadmodel explicit WiFi/current, localtext/nohistory/SDKmetricsdisclosed/officialbadge. SeparateEditableInputConnection/InputSession, CJK/glide riêng không rò host, token+fieldguard, modelSDK không cancel tải thật (UI Hủy chờ nói rõ), timeout/retry/close.
 -0.5.1 theo phản hồi: toolbar40dp(ngang36)+source44dp, preview28dp chỉ khi cần, Chèn/Tải/Hủy trên thanh, Xclear và preview mở rộng; bỏ stripLatin trống/footer42portrait. Mainkeyboard không đổi. Space nhãn toàncatalog Việt/Anh/Trung/Nhật/Nga…, emoji search nhãn riêng.
 
-## Kiểm chứng / APK
--120/120 testReleaseUnitTest; assembleRelease/lintRelease đạt0lỗi17cảnhbáo. git diff --check đạt. Không benchmarkjank/voice mới; user đã ưngvoice, engine giữnguyên.
-- Native0.5.0: Tôi yêu em→I love you, đảo→Tôi yêu bạn, Insert mới vào host, nguồnclear. ModelVItải explicit; WiFiOFF/mobile0 hello→xin chào đạt, đãrestoreWiFi1/mobile0.
-- Final0.5.1: compact dọc/ngang/sáng/tối, Chào bạn→Hello, Tôi yêu em→I love you, sourcekhôngvàohost và Insertchènđúng. Ảnh outputs/Luma-0.5.1-dich-gon.png, -ngang.png, -toi.png. Lầnđầuharness tap quá sớm chưa mởpanel nên chỉgõ vào Gõthử tổnghợp; đã sửa timing/geometry và testlại, không liên quanSMS/appprivate.
-- outputs/LumaKeyboard-0.5.1-release.apk +.apk.sha256; SHA5a9214144b71ac4a92d72350256df48ddbd102f9c13c24333fcf6edaadef960a. Đãkýcùngcert/install-r Redmi, APKmáykhớpSHA, flags khôngDEBUGGABLE, firstInstallTimegiữnguyên11:21:56. Chỉreleasekhônguninstall/UTP/mic/SMS.
-- Reports ignored docs/qa/release-0.5.1-contract.json, release-0.5.0-native.json, redmi-telex-0.5.0-results.json; helperswork/qa-050.py (productguard +bluegeometry), work/redmi-telex-050.py.
+- Thanh trên 2 trường hợp: tắt Dải gợi ý → hàng nút chia đều; bật → nút lưới 4 ô (kiểu SwiftKey/iOS 26) cuối phải, bấm mở hàng nút + ✕, gõ tự thu. Vạch ngăn gợi ý cố định.
+- Theme "Kiểu iOS 26" (mặc định bật): bo góc trên, phím bo tròn đồng màu không bóng, cách trống, Return ↵ xám, blur nếu máy hỗ trợ. Native sáng/tối đã chụp; theme máy trả về Tự động.
+- Ngang iOS 26: quả cầu ở lề trái ngang hàng dưới, hàng dưới 123·emoji·cách·↵ (ảnh Luma-0.6.1-landscape-ios26.png).
+- Độ nhạy: IME gõ nhanh 0 jank, p99 6ms @120Hz; cache Vibrator/AudioManager.
+- 153/153 unit, build + lint 0 lỗi.
 
-## Đang dở / Bước tiếp theo
-- Chờ user thử OPPO stockSMS theo thỏa thuận; OPPO đã cài0.5.1cùngkey; nếu test tiếp chỉ dùng draftmới rỗng khôngngườinhận. Không đụng draft cũ.
-- ROADMAP mục QA học/size còn profile model lớn, corpus/human accuracy, nhiều app/máy/fontScale/TalkBack. Dịch mới thựcnghiệmVI/EN; các cặp khácchưa native. Không nhớcặp sauclose; apprecreatefield lúcxoay sẽxóadraft đểtránh chènnhầm.
-- User chê layout0.5.0, ưu tiên nhìnảnh0.5.1/feedback hiện tại, không quay về layoutlớn cũ. Sourcephầnchính app/src/main/java/dev/luma/keyboard/translation/{KeyboardTranslator,TranslationEngine,TranslationPanel}.kt, engine/TypingMemory.kt, settings/LearningStore.kt.
+## Tiếp theo
+1. Theme iOS 26: đã có nền kính (tint bán trong suốt + setBackgroundBlurRadius, Redmi hỗ trợ blur), bo 4 góc, bảng dịch/clipboard/giọng nói/viết tay trong suốt theo nền. Chưa thấy native: hàng emoji gần đây (chỉ hiện khi thanh gợi ý trống và có emoji gần đây); clipboard/giọng nói/viết tay chưa chụp.
+2. Chất lượng gợi ý/sửa từ như Laban + giao diện thanh gợi ý; cân nhắc mở restoreForeign cho mọi ô (sau khi có bộ đo).
+3. Chưa native: trackpad trên app nhắn tin/web, smart touch mới, glide/undo với direct typing, OPPO (chưa cài 0.6.x, vẫn chờ thử SMS 0.5.1); dịch online thật khi có key.
 
-## Lưu ý / Git và thiết bị
-- Redmi Turbo4Pro vừa kết nối (adb devices lấyserial), đã0.5.1 vàdefaultIME Luma. ĐãrestorethemeSYSTEM, rotationfree, WiFi1/mobile0/stay_on0; họcOFF/0từ và size100/100/100/6 nhưcũ. Kết thúc ởSettingsroot, không giữdraftdịch. Khôngagentđượcgiao lượt này.
-- Khóa .signing/luma-personal-release.p12 +password.dpapi gitignored/DPAPIcurrentWindows; không tạo lại/đưa Git/APK/sourcezip. Cert docs/release-signing-certificate.json SHA5a190eaa03bf8369d22449b47c01879d23764bf445da338a8148e0d6c403f9e8. sign scripts/sign-personal-release.ps1, install --no-streaming -r.
-- Build .\gradlew.bat :app:assembleRelease :app:testReleaseUnitTest :app:lintRelease; JDK17/SDK35 C:/DevTools/android-sdk. MergeDex đôi khi bị Windows lock file, rerun đạt; không recursive-delete. package-personal-release.py prosehardcode0.4.1 không chạy nguyêntrạng cho0.5.1.
-- RepoPUBLIC https://github.com/daitn02/luma-keyboard; latest https://github.com/daitn02/luma-keyboard/releases/tag/v0.4.1. User đã cho phép commit/push source0.4.2→0.5.1 trong lượt này; không tạo tag/Release/upload APK. Audit đã tìm và sửa7helper Redmi cũ ghi cứng serial thành --serial/--adb (mock CLI routing đạt); không viết lại lịch sử Git. Keys/work/outputs/qa/attachments bịignore. Không tuyênbốfullGboard/iOS hoặc khôngbugs.
-
-OPPOinstallQA:0.5.1/code14/non-debug, SHA khớp cùng APK Redmi, firstInstallTime giữ nguyên, defaultIME Luma và mở Settings đạt. Reportignored docs/qa/oppo-0.5.1-install.json. Chỉ nghiệm thu cài/nâng cấp/khởi động, không mic/SMS hoặc benchmark mới.
+## Lưu ý
+- Redmi 7e34b69b. Helper work/qa-060.py (Gõ thử) và work/qa-061-browser.py <package> <chuỗi...> (gõ vào ô đang focus của app khác, đọc EditText). Build `.\gradlew.bat :app:assembleRelease :app:testReleaseUnitTest :app:lintRelease`, ký scripts/sign-personal-release.ps1. Khóa .signing không đưa Git.
+- Repo public daitn02/luma-keyboard; Release vẫn 0.4.1.

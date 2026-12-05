@@ -121,4 +121,10 @@ class TranslationTest {
         assertEquals(listOf("Xin chào","Xin chào"),attempts)
         controller.close();scope.cancel();activity.finish()
     }
+    @Test fun sentenceSplitterRoundTripsAndKeepsSpacingAndLines() {
+        val text="Xin chào. Bạn khỏe không?  Tôi ổn!\nDòng hai…  cuối。次"
+        val parts=SentenceSplitter.split(text);assertEquals(text,parts.joinToString(""));assertTrue(parts.size>=5)
+        val out=runBlocking {SentenceSplitter.translate(" a. b\n\nc ") {"[$it]"}}
+        assertEquals(" [a.] [b]\n\n[c] ",out)
+    }
 }

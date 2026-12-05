@@ -19,6 +19,7 @@ class KeyboardTranslator(
 ) {
     val view=TranslationPanel(context)
     val draft=TranslationDraft()
+    private val settings=TranslationSettings(context)
     private val info=EditorInfo()
     private val connection=view.editor.onCreateInputConnection(info)
     private val port=AndroidEditorPort({connection},{info},{code->connection?.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN,code));connection?.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP,code))},{c->connection?.commitText(c.toString(),1)})
@@ -61,7 +62,10 @@ class KeyboardTranslator(
         session.reset(EditorPolicy(1));session.autoCap=prefs.autoCap;session.composeWords=true
         session.doubleSpace=prefs.doubleSpace;session.language=prefs.language
         session.refreshCaps()
-        if(!session.language.vietnamese)setPair(prefs.language.tag.substringBefore('-').takeIf {code->TranslationLanguages.all.any {it.code==code}} ?: "en","vi")else setPair("vi","en")
+        val keyboardSource=prefs.language.tag.substringBefore('-').takeIf(TranslationLanguages::known) ?: "en"
+        val source=settings.source?.takeIf(TranslationLanguages::known) ?: keyboardSource
+        val target=settings.target?.takeIf(TranslationLanguages::known) ?: if(source=="vi")"en" else "vi"
+        setPair(source,target,remember=false)
         view.editor.requestFocus();keyboard.translationMode=true;keyboard.resetTouchState();update()
     }
     fun updatePreferences(prefs: KeyboardPreferences) {preferences=prefs;update();view.palette(prefs.theme.isDark(view.resources.configuration.uiMode))}
@@ -73,10 +77,12 @@ class KeyboardTranslator(
             if(!nested && active && view.editor.text.toString()!=draft.text)changed()
         }
     }
-    private fun setPair(source: String,target: String,replacement: String?=null) {
-        if(TranslationLanguages.all.none {it.code==source} || TranslationLanguages.all.none {it.code==target})return
+    private fun setPair(source: String,target: String,replacement: String?=null,remember: Boolean=true) {
+        if(!TranslationLanguages.known(source) || !TranslationLanguages.known(target))return
         cancelPending();models=ModelState.CHECKING
         draft.languages(source,target);view.languages(source,target);view.result("")
+        if(remember)settings.remember(source,target)
+        view.recentSources=settings.recent(true);view.recentTargets=settings.recent(false)
         mutate {
             session.finish()
             if(replacement!=null) {
@@ -95,8 +101,11 @@ class KeyboardTranslator(
         view.status(TranslationStatus.CHECKING,"Đang kiểm tra gói dịch…")
         modelsJob=scope.launch {
             try {
-                val found=withTimeout(15000){engine.ready(draft.source,draft.target)}
+                val (found,downloaded)=withTimeout(15000) {
+                    engine.ready(draft.source,draft.target) to engine.downloaded()
+                }
                 if(!active || draft.field!=currentField())return@launch
+                view.offlineLanguages=downloaded
                 if(found){models=ModelState.READY;translate(true)}
                 else needsModel("Tải gói một lần để dịch ngoại tuyến.")
             }catch(_: TimeoutCancellationException){needsModel("Kiểm tra quá lâu. Chạm Tải gói để thử lại.")}
@@ -119,7 +128,7 @@ class KeyboardTranslator(
             try {
                 withTimeout(600000){engine.download(source,target,wifiOnly)}
                 if(!active || field!=currentField() || draft.source!=source || draft.target!=target)return@launch
-                models=ModelState.READY;translate(false)
+                view.offlineLanguages+=setOf(source,target);models=ModelState.READY;translate(false)
             }catch(_: TimeoutCancellationException){needsModel("Tải quá lâu. Bạn có thể thử lại.")}
             catch(e: CancellationException){throw e}
             catch(_: Exception){needsModel("Tải chưa thành công. Kiểm tra mạng và dung lượng.")}
@@ -138,7 +147,7 @@ class KeyboardTranslator(
         view.status(TranslationStatus.TRANSLATING,"Đang dịch…")
         val token=draft.version;val field=draft.field;val source=draft.source;val target=draft.target;val text=draft.text
         job=scope.launch {
-            if(debounce)delay(350)
+            if(debounce)delay(280)
             if(!valid(token))return@launch
             try {
                 val result=withTimeout(30000){engine.translate(source,target,text)}

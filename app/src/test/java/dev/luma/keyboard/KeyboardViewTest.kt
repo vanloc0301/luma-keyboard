@@ -79,6 +79,17 @@ class KeyboardViewTest {
         event(view,MotionEvent.ACTION_MOVE,x+60,y);event(view,MotionEvent.ACTION_UP,x+60,y)
         assertTrue(keys.contains("CURSOR_START"));assertTrue(keys.any { it.startsWith("CURSOR:") });assertFalse(keys.contains("SPACE"))
     }
+    @Test fun slidingOnSpaceEntersTrackpadImmediatelyAndEndsOnRelease() {
+        val view=create();val keys=mutableListOf<String>();view.onKey={keys.add(it)}
+        val (x,y)=center(view,"Dấu cách. Giữ để di chuyển con trỏ")
+        event(view,MotionEvent.ACTION_DOWN,x,y)
+        event(view,MotionEvent.ACTION_MOVE,x+40,y);event(view,MotionEvent.ACTION_MOVE,x+120,y)
+        event(view,MotionEvent.ACTION_MOVE,x-60,y);event(view,MotionEvent.ACTION_UP,x-60,y)
+        assertEquals("CURSOR_START",keys.first());assertEquals("CURSOR_END",keys.last());assertFalse(keys.contains("SPACE"))
+        val moves=keys.filter { it.startsWith("CURSOR:") }.map { it.substringAfter(':').toInt() }
+        assertTrue(moves.any { it>0 });assertTrue(moves.any { it<0 })
+        keys.clear();event(view,MotionEvent.ACTION_DOWN,x,y);event(view,MotionEvent.ACTION_UP,x,y);assertEquals(listOf("SPACE"),keys)
+    }
     @Test fun holdDeleteRepeatsAndStopsAfterRelease() {
         val view=create();val keys=mutableListOf<String>();view.onKey={keys.add(it)}
         val (x,y)=center(view,"Xóa")
@@ -141,11 +152,20 @@ class KeyboardViewTest {
             .outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG,100,it) }
         bitmap.recycle()
     }
+    @Test fun directToolsRemainVisibleWhenLatinCandidatesAreAvailable() {
+        val view=create();val keys=mutableListOf<String>();view.onKey={keys.add(it)}
+        fun labels()=(0..100).mapNotNull { view.accessibilityNodeProvider.createAccessibilityNodeInfo(it)?.text?.toString() }
+        view.updateState(KeyboardPreferences(options=dev.luma.keyboard.settings.TypingOptions(clipboardEnabled=true)),EditorPolicy(1),false,false)
+        view.setCandidates(listOf("là","và","có"))
+        assertTrue("Dịch văn bản" in labels());assertTrue("Bảng nhớ tạm" in labels());assertFalse("là" in labels())
+        val (x,y)=center(view,"Dịch văn bản");event(view,MotionEvent.ACTION_DOWN,x,y);event(view,MotionEvent.ACTION_UP,x,y)
+        assertEquals(listOf("TRANSLATE"),keys)
+    }
     @Test fun hanziHandwritingIsOnlyAvailableInChineseTextFields() {
         val view=create()
         fun labels()=(0..100).mapNotNull { view.accessibilityNodeProvider.createAccessibilityNodeInfo(it)?.text?.toString() }
         for(language in dev.luma.keyboard.engine.InputLanguage.entries) {
-            view.updateState(KeyboardPreferences(language=language),EditorPolicy(1),false,false)
+            view.updateState(KeyboardPreferences(language=language,options=dev.luma.keyboard.settings.TypingOptions(suggestionStrip=false)),EditorPolicy(1),false,false)
             assertEquals(language.name,language==dev.luma.keyboard.engine.InputLanguage.CHINESE_PINYIN,"Viết tay chữ Hán" in labels())
         }
         view.updateState(KeyboardPreferences(language=dev.luma.keyboard.engine.InputLanguage.CHINESE_PINYIN),EditorPolicy(0x81),false,false)
@@ -158,12 +178,15 @@ class KeyboardViewTest {
             view.measure(View.MeasureSpec.makeMeasureSpec(1746,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(786,View.MeasureSpec.AT_MOST))
             view.layout(0,0,view.measuredWidth,view.measuredHeight)
             assertTrue("Leave space for the editor",view.height<=420)
-            val bounds=(0..100).mapNotNull { view.accessibilityNodeProvider.createAccessibilityNodeInfo(it)?.let { n -> android.graphics.Rect().also { n.getBoundsInScreen(it) } } }
+            val nodes=(0..100).mapNotNull { view.accessibilityNodeProvider.createAccessibilityNodeInfo(it)?.let { n -> (n.text?.toString() ?: "") to android.graphics.Rect().also { n.getBoundsInScreen(it) } } }
+            val bounds=nodes.map { it.second }
             assertTrue(bounds.all { it.left>=0 && it.right<=view.width && it.top>=0 && it.bottom<=view.height })
-            val left=bounds.minOf { it.left };val right=bounds.maxOf { it.right }
+            val board=nodes.filter { it.first.length==1 }.map { it.second }
+            val left=board.minOf { it.left };val right=board.maxOf { it.right }
             assertTrue("Centered in landscape",kotlin.math.abs(left-(view.width-right))<=2)
-            assertEquals("Phone landscape uses both edges",0,left)
-            assertEquals(view.width,right)
+            assertTrue("iPhone-style side margins",left>view.width*.08f)
+            val globe=nodes.first { it.first=="Đổi ngôn ngữ" }.second;val space=nodes.first { it.first.startsWith("dấu cách") || it.first=="Dấu cách. Giữ để di chuyển con trỏ" }.second
+            assertTrue("Globe sits in the left margin, level with the space row",kotlin.math.abs(globe.centerY()-space.centerY())<=2 && globe.right<=left)
         }
     }
     @Test fun glideProducesOneStrokeWithoutCommittingCrossedLettersAndPasswordRejectsIt() {
