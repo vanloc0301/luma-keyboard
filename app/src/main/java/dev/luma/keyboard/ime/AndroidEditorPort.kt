@@ -17,7 +17,8 @@ class AndroidEditorPort(
     private val connection: ()->InputConnection?,
     private val editor: ()->EditorInfo?,
     private val sendKey: (Int)->Unit,
-    private val sendChar: (Char)->Unit
+    private val sendChar: (Char)->Unit,
+    private val onEdit: ()->Unit={}
 ) : EditorPort {
     /** Keep an editor transaction local to one synchronous operation; never across a coroutine suspension. */
     fun <T> batchEdit(operation: ()->T): T {
@@ -28,27 +29,33 @@ class AndroidEditorPort(
     private fun policy()=EditorPolicy(editor()?.inputType ?: 0,editor()?.imeOptions ?: 0)
     override fun commit(text: String): Boolean {
         if(policy().raw) { text.forEach(sendChar);return true }
-        return connection()?.commitText(text,1) ?: false
+        return (connection()?.commitText(text,1)==true).also {if(it)onEdit()}
     }
     override fun compose(text: String): Boolean {
         val tick=ImePerformance.beginKey()
-        return try {connection()?.setComposingText(text,1) ?: false}finally {ImePerformance.endSection(3,tick)}
+        return try {(connection()?.setComposingText(text,1)==true).also {if(it)onEdit()}}finally {ImePerformance.endSection(3,tick)}
     }
     override fun finish() { connection()?.finishComposingText() }
     fun editAction(action: Int)=connection()?.performContextMenuAction(action)==true
     override fun beforeCursor(max: Int) = connection()?.getTextBeforeCursor(max,0)?.toString() ?: ""
+    fun editContext(): Int? {
+        val ic=connection() ?: return null
+        val before=ic.getTextBeforeCursor(96,0)?.toString() ?: return null
+        val after=ic.getTextAfterCursor(96,0)?.toString() ?: return null
+        return (before+ic.getSelectedText(0)?.toString().orEmpty()+after).hashCode()
+    }
     private val characters=BreakIterator.getCharacterInstance(Locale.ROOT)
     override fun deletePrevious() {
         val ic=connection() ?: return
         if(policy().raw || policy().password) { sendKey(KeyEvent.KEYCODE_DEL);return }
         val selected=ic.getSelectedText(0)
-        if(!selected.isNullOrEmpty()) { ic.commitText("",1);return }
+        if(!selected.isNullOrEmpty()) { if(ic.commitText("",1))onEdit();return }
         val before=ic.getTextBeforeCursor(128,0)?.toString()
         if(before.isNullOrEmpty()) { sendKey(KeyEvent.KEYCODE_DEL);return }
         characters.setText(before)
         val boundary=characters.preceding(before.length)
         val count=if(boundary==BreakIterator.DONE) Character.charCount(before.codePointBefore(before.length)) else before.length-boundary
-        ic.deleteSurroundingText(count,0)
+        if(ic.deleteSurroundingText(count,0))onEdit()
     }
     override fun moveCursor(direction: Int) { sendKey(if(direction<0) KeyEvent.KEYCODE_DPAD_LEFT else KeyEvent.KEYCODE_DPAD_RIGHT) }
     override fun enter() {
@@ -57,7 +64,7 @@ class AndroidEditorPort(
         if(info.imeOptions and EditorInfo.IME_FLAG_NO_ENTER_ACTION==0 && action !in listOf(EditorInfo.IME_ACTION_NONE,EditorInfo.IME_ACTION_UNSPECIFIED)) {
             if(connection()?.performEditorAction(action)==true) return
         }
-        if(policy().raw) sendKey(KeyEvent.KEYCODE_ENTER) else connection()?.commitText("\n",1)
+        if(policy().raw) sendKey(KeyEvent.KEYCODE_ENTER) else if(connection()?.commitText("\n",1)==true)onEdit()
     }
     override fun capsMode(): Boolean {
         val tick=ImePerformance.beginKey()
@@ -87,14 +94,14 @@ class AndroidEditorPort(
         val p=policy()
         if(p.password || expected.length>64)return false
         if(p.raw)return rewriteRaw(expected,replacement)
-        if(!p.compose)return false
+        if(!p.compose && !p.vietnameseInUrl)return false
         val tick=ImePerformance.beginKey()
         try {
             val ic=connection() ?: return false
             if(expected.isEmpty()) {
                 if(replacement.isEmpty())return true
                 // Never let a stray composing region swallow the first direct letter.
-                ic.finishComposingText();return ic.commitText(replacement,1)
+                ic.finishComposingText();return ic.commitText(replacement,1).also {if(it)onEdit()}
             }
             if(ic.getTextBeforeCursor(expected.length,0)?.toString()!=expected)return false
             var keep=expected.commonPrefixWith(replacement).length
@@ -102,7 +109,9 @@ class AndroidEditorPort(
             val remove=expected.length-keep;val add=replacement.substring(keep)
             if(remove==0 && add.isEmpty())return true
             ic.beginBatchEdit()
-            return try { (remove==0 || ic.deleteSurroundingText(remove,0)) && (add.isEmpty() || ic.commitText(add,1)) } finally { ic.endBatchEdit() }
+            return try {
+                ((remove==0 || ic.deleteSurroundingText(remove,0)) && (add.isEmpty() || ic.commitText(add,1))).also {if(it)onEdit()}
+            } finally { ic.endBatchEdit() }
         } finally { ImePerformance.endSection(3,tick) }
     }
     /** TYPE_NULL editors only understand key events: send DEL per code point of the changed tail, then the new characters. */
@@ -120,10 +129,11 @@ class AndroidEditorPort(
         return true
     }
     override fun replaceBefore(expected: String,replacement: String): Boolean {
-        if(!policy().smartTyping)return false
+        val policy=policy()
+        if(!policy.smartTyping && !policy.vietnameseInUrl)return false
         val ic=connection() ?: return false
         if(!ic.getSelectedText(0).isNullOrEmpty() || ic.getTextBeforeCursor(expected.length,0)?.toString()!=expected)return false
         ic.beginBatchEdit()
-        return try { ic.deleteSurroundingText(expected.length,0) && ic.commitText(replacement,1) } finally { ic.endBatchEdit() }
+        return try {(ic.deleteSurroundingText(expected.length,0) && ic.commitText(replacement,1)).also {if(it)onEdit()}} finally { ic.endBatchEdit() }
     }
 }

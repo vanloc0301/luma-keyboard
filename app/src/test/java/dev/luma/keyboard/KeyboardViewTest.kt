@@ -257,9 +257,18 @@ class KeyboardViewTest {
         fun keyHeight(label: String): Int = (0..100).asSequence().mapNotNull(view.accessibilityNodeProvider::createAccessibilityNodeInfo)
             .first { it.text?.toString()==label }.let { node -> android.graphics.Rect().also(node::getBoundsInScreen).height() }
         val space="Dấu cách. Giữ để di chuyển con trỏ"
-        assertTrue(keyHeight(space)<keyHeight("t"))
+        assertTrue(keyHeight(space)>keyHeight("t"))
         assertEquals(keyHeight(space),keyHeight("Xuống dòng"))
-        assertTrue(keyHeight(space)>=keyHeight("t")*.92f)
+        fun assertCompactDifference() = assertEquals(keyHeight("t")*1.025f,keyHeight(space).toFloat(),1.1f)
+        assertCompactDifference()
+        val graphite=view.preferences
+        view.updateState(graphite.copy(rowHeight=76),view.policy,false,false)
+        view.measure(View.MeasureSpec.makeMeasureSpec(view.width,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(1000,View.MeasureSpec.AT_MOST))
+        view.layout(0,0,view.measuredWidth,view.measuredHeight)
+        assertCompactDifference()
+        view.updateState(graphite,view.policy,false,false)
+        view.measure(View.MeasureSpec.makeMeasureSpec(view.width,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(1000,View.MeasureSpec.AT_MOST))
+        view.layout(0,0,view.measuredWidth,view.measuredHeight)
         val word=FlickWord('t',"tối nay")
         view.setFlickWords(listOf(word))
         val picked=mutableListOf<FlickWord>()
@@ -351,7 +360,7 @@ class KeyboardViewTest {
     }
     @Test fun toolbarOrdersUndoRedoBeforeCopyPasteAndUpdatesAccessibilityState() {
         val view=create(640)
-        val prefs=view.preferences.copy(oneHand=OneHand.RIGHT,options=view.preferences.options.copy(topToolbar=true))
+        val prefs=view.preferences.copy(oneHand=OneHand.RIGHT,options=view.preferences.options.copy(topToolbar=true,clipboardEnabled=true))
         view.updateState(prefs,EditorPolicy(1),false,false)
         view.setCandidates(listOf("chào"))
         val buttons=listOf("Hoàn tác","Làm lại","Sao chép","Dán","Dịch văn bản","Bảng nhớ tạm","Nhập bằng giọng nói")
@@ -375,6 +384,9 @@ class KeyboardViewTest {
         assertEquals("LANG",events.last())
         view.updateState(prefs.copy(theme=KeyboardTheme.GRAPHITE),EditorPolicy(1),false,false)
         assertTrue(center(view,"Hoàn tác").second<locations.first().second)
+        view.updateState(prefs.copy(options=prefs.options.copy(clipboardEnabled=false,translationToolbar=false)),EditorPolicy(1),false,false)
+        val hidden=setOf("Bảng nhớ tạm","Dịch văn bản")
+        assertFalse((0..100).any {view.accessibilityNodeProvider.createAccessibilityNodeInfo(it)?.text?.toString() in hidden})
         tap("Sao chép")
         assertEquals("EDIT_COPY",events.last())
         view.updateState(prefs,EditorPolicy(1,0x1000000),false,false)

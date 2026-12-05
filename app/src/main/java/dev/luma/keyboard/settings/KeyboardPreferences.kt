@@ -124,6 +124,7 @@ internal object OptionsCodec {
         put("topToolbar",o.topToolbar);put("symbolHints",o.symbolHints);put("atKeyInsteadOfEmoji",o.atKeyInsteadOfEmoji)
         put("swipeToDismiss",o.swipeToDismiss)
         put("trackpadDelay",o.trackpadDelay);put("directTyping",o.directTyping);put("ios26Style",o.ios26Style)
+        put("translationToolbar",o.translationToolbar)
     }.toString()
     fun decode(raw: String?): TypingOptions=runCatching {
         val j=JSONObject(raw ?: "{}");val d=TypingOptions()
@@ -133,5 +134,6 @@ internal object OptionsCodec {
             j.optBoolean("autoSpacePunctuation",false),j.optBoolean("apostropheReturn",true),j.optBoolean("longPressSymbols",false),j.optBoolean("flickSymbols",false),
             j.optInt("flickThreshold",24).coerceIn(12,48),j.optInt("soundVolume",25).coerceIn(0,100),j.optInt("longPressDelay",420).coerceIn(200,800),j.optBoolean("capsLock",true),j.optBoolean("deleteGlideWord",true),j.optBoolean("autoCorrection",false),j.optBoolean("checkSpelling",false),j.optBoolean("checkGrammar",false),j.optBoolean("blockOffensive",true),j.optBoolean("suggestWords",true))
     }.map { o -> val j=JSONObject(raw ?: "{}");o.copy(clipboardEnabled=j.optBoolean("clipboardEnabled",false),clipboardSuggestions=j.optBoolean("clipboardSuggestions",true),clipboardEntities=j.optBoolean("clipboardEntities",true),clipboardScreenshots=j.optBoolean("clipboardScreenshots",false),voiceEnabled=j.optBoolean("voiceEnabled",true),smartTouch=j.optBoolean("smartTouch",true),flickWords=j.optBoolean("flickWords",o.flickWords),topToolbar=j.optBoolean("topToolbar",o.topToolbar),symbolHints=j.optBoolean("symbolHints",false),atKeyInsteadOfEmoji=j.optBoolean("atKeyInsteadOfEmoji",false),swipeToDismiss=j.optBoolean("swipeToDismiss",o.swipeToDismiss),
-        trackpadDelay=j.optInt("trackpadDelay",350).coerceIn(150,800),directTyping=j.optBoolean("directTyping",true),ios26Style=j.optBoolean("ios26Style",true)) }.getOrDefault(TypingOptions())
+        trackpadDelay=j.optInt("trackpadDelay",350).coerceIn(150,800),directTyping=j.optBoolean("directTyping",true),ios26Style=j.optBoolean("ios26Style",true),
+        translationToolbar=j.optBoolean("translationToolbar",true)) }.getOrDefault(TypingOptions())
 }

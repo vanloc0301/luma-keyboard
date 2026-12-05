@@ -1,25 +1,54 @@
 package dev.luma.keyboard.engine
 
 import java.text.Normalizer
+import java.security.MessageDigest
 import java.util.Locale
 
 data class LearnedWord(val language: String,val word: String,val count: Int)
 data class LearnedPair(val language: String,val previous: String,val word: String,val count: Int)
+data class LearnedTransition(val language: String,val context: String,val word: String,val count: Int)
 
 /** Bounded, immutable counts. No sentences, editor contents, application IDs or timestamps. */
-data class TypingMemory(val words: List<LearnedWord> = emptyList(),val pairs: List<LearnedPair> = emptyList()) {
-    fun record(language: String,word: String,previous: String?): TypingMemory {
+data class TypingMemory(
+    val words: List<LearnedWord> = emptyList(),
+    val pairs: List<LearnedPair> = emptyList(),
+    val transitions: List<LearnedTransition> = emptyList()
+) {
+    fun record(language: String,word: String,previous: String?,confirmedCorrection: Boolean=false,
+        context: List<String> = emptyList()): TypingMemory {
         val clean=cleanWord(word) ?: return this
         val prior=previous?.let(::cleanWord)
         val old=words.firstOrNull {it.language==language && it.word==clean}
-        val updated=(words.filterNot {it==old}+LearnedWord(language,clean,((old?.count ?: 0)+1).coerceAtMost(1000))).sortedByDescending {it.count}.take(2000)
+        val increment=if(confirmedCorrection)3 else 1
+        val updated=(words.filterNot {it==old}+LearnedWord(language,clean,((old?.count ?: 0)+increment).coerceAtMost(1000))).sortedByDescending {it.count}.take(2000)
         val nextPairs=if(prior==null)pairs else {
             val pair=pairs.firstOrNull {it.language==language && it.previous==prior && it.word==clean}
             (pairs.filterNot {it==pair}+LearnedPair(language,prior,clean,((pair?.count ?: 0)+1).coerceAtMost(1000))).sortedByDescending {it.count}.take(4000)
         }
-        return TypingMemory(updated,nextPairs)
+        val keys=(2..minOf(3,context.size)).map { contextKey(context.takeLast(it)) }.toSet()
+        val nextTransitions=if(keys.isEmpty())transitions else {
+            val matching=transitions.filter {it.language==language && it.word==clean && it.context in keys}
+            val additions=keys.map {key->LearnedTransition(language,key,clean,
+                ((matching.firstOrNull {it.context==key}?.count ?: 0)+1).coerceAtMost(1000))}
+            (transitions-matching.toSet()+additions).sortedByDescending {it.count}.take(TRANSITION_LIMIT)
+        }
+        return TypingMemory(updated,nextPairs,nextTransitions)
     }
     companion object {
+        const val TRANSITION_LIMIT=4000
+        fun contextKey(words: List<String>): String {
+            val digest=MessageDigest.getInstance("SHA-256")
+                .digest(words.joinToString("\u0000").toByteArray(Charsets.UTF_8))
+            val hex="0123456789abcdef"
+            return buildString(24) {
+                repeat(12) {index->
+                    val value=digest[index].toInt() and 0xff
+                    append(hex[value ushr 4])
+                    append(hex[value and 0xf])
+                }
+            }
+        }
+
         fun cleanWord(value: String): String? {
             val word=Normalizer.normalize(value,Normalizer.Form.NFC).lowercase(Locale.ROOT)
             val commonShortWord=word in setOf("a","i","à","ở","ý")
@@ -32,15 +61,27 @@ data class TypingMemory(val words: List<LearnedWord> = emptyList(),val pairs: Li
 
 /** A word is confirmed when the user starts the next word or chooses it from suggestions. */
 class LearningContext {
-    var previous: String?=null;private set
-    private var pending: Pair<String,String?>?=null
+    data class Sample(val word: String,val context: List<String>)
+    private var history=emptyList<String>()
+    val previous get()=history.lastOrNull()
+    private var pending: Sample?=null
     fun boundary(word: String) {
         val clean=TypingMemory.cleanWord(word)
         if(clean==null){reset();return}
-        pending=clean to previous;previous=clean
+        pending=Sample(clean,history)
+        history=(history+clean).takeLast(3)
     }
-    fun confirmPending(): Pair<String,String?>?=pending.also {pending=null}
-    fun reset(){previous=null;pending=null}
+    fun confirmPending(): Sample?=pending.also {pending=null}
+    fun stillAtBoundary(before: String,raw: String): Boolean =
+        history.isNotEmpty() && before.endsWith(raw) &&
+            PredictionContext.priorWords(before.dropLast(raw.length)).takeLast(history.size)==history
+    fun replacePending(word: String) {
+        val clean=TypingMemory.cleanWord(word) ?: return reset()
+        val prior=pending ?: return
+        pending=prior.copy(word=clean)
+        history=(prior.context+clean).takeLast(3)
+    }
+    fun reset(){history=emptyList();pending=null}
 }
 
 /** Accent-insensitive completion and local context reranking; legacy correction remains conservative. */

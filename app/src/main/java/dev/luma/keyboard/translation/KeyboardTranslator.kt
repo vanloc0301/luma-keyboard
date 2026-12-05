@@ -15,7 +15,12 @@ import kotlinx.coroutines.*
 class KeyboardTranslator(
     context: Context,private val scope: CoroutineScope,private val keyboard: IosKeyboardView,
     private val currentField: ()->Long,private val decodePinyin: suspend (String)->List<String>,private val insert: (String)->Boolean,private val closePanel: ()->Unit,
-    private val engine: TranslationEngine=LocalTranslationEngine()
+    private val engine: TranslationEngine=LocalTranslationEngine(),
+    private val online: OnlineTranslator=CloudTranslator(context),
+    private val onlineSettings: OnlineTranslationSettings=OnlineTranslationSettings(context),
+    private val onlineCredentials: suspend ()->OnlineTranslationCredentials?={
+        withContext(Dispatchers.IO){onlineSettings.credentials()}
+    }
 ) {
     val view=TranslationPanel(context)
     val draft=TranslationDraft()
@@ -28,6 +33,7 @@ class KeyboardTranslator(
     private var active=false
     private enum class ModelState { CHECKING, MISSING, DOWNLOADING, READY }
     private var models=ModelState.CHECKING
+    private var temporaryCloudPauseUntil=0L
     private var job: Job?=null
     private var modelsJob: Job?=null
     private var raw=""
@@ -40,24 +46,21 @@ class KeyboardTranslator(
         view.onSwap={setPair(draft.target,draft.source,draft.result.takeIf(String::isNotBlank))}
         view.onText={if(active && !view.mutating)changed()}
         view.onSelection={if(active){session.selectionChanged();raw="";conversion++;conversionJob?.cancel();keyboard.setCandidates(emptyList());update()}}
-        view.onTranslate={
-            when(models) {
-                ModelState.MISSING -> view.confirmDownload(::download)
-                ModelState.READY -> translate(false)
-                else -> Unit
-            }
-        }
+        view.onDownload={if(models==ModelState.MISSING)view.confirmDownload(::download)}
+        view.onTranslate={translate(false)}
         view.onInsert=::insertResult
         view.onClear={mutate {session.reset(EditorPolicy(1));view.editor.text?.clear()};raw="";conversion++;conversionJob?.cancel();choices=emptyList();keyboard.setCandidates(emptyList());update()}
         view.onCancel={
             if(models==ModelState.DOWNLOADING) {
                 cancelPending();models=ModelState.MISSING
+                view.canDownloadOffline=true
                 view.status(TranslationStatus.NEEDS_MODEL,"Đã hủy chờ. Gói dịch có thể vẫn đang tải.")
             }
         }
     }
     fun open(prefs: KeyboardPreferences,field: Long) {
         preferences=prefs;active=true;draft.open(field,"vi","en")
+        temporaryCloudPauseUntil=0L
         info.imeOptions=EditorInfo.IME_FLAG_NO_ENTER_ACTION
         session.reset(EditorPolicy(1));session.autoCap=prefs.autoCap;session.composeWords=true
         session.doubleSpace=prefs.doubleSpace;session.language=prefs.language
@@ -79,7 +82,7 @@ class KeyboardTranslator(
     }
     private fun setPair(source: String,target: String,replacement: String?=null,remember: Boolean=true) {
         if(!TranslationLanguages.known(source) || !TranslationLanguages.known(target))return
-        cancelPending();models=ModelState.CHECKING
+        cancelPending();models=ModelState.CHECKING;view.canDownloadOffline=false
         draft.languages(source,target);view.languages(source,target);view.result("")
         if(remember)settings.remember(source,target)
         view.recentSources=settings.recent(true);view.recentTargets=settings.recent(false)
@@ -94,11 +97,11 @@ class KeyboardTranslator(
         session.language=preferences.language.takeIf {it.tag.substringBefore('-')==source}
             ?: InputLanguage.entries.firstOrNull {it.tag.substringBefore('-')==source} ?: InputLanguage.ENGLISH
         session.refreshCaps()
-        update();checkModels()
+        update();checkModels();translate(true)
     }
     private fun valid(token: Long)=active && draft.field==currentField() && draft.version==token
     private fun checkModels() {
-        view.status(TranslationStatus.CHECKING,"Đang kiểm tra gói dịch…")
+        showIdleStatus()
         modelsJob=scope.launch {
             try {
                 val (found,downloaded)=withTimeout(15000) {
@@ -106,22 +109,37 @@ class KeyboardTranslator(
                 }
                 if(!active || draft.field!=currentField())return@launch
                 view.offlineLanguages=downloaded
-                if(found){models=ModelState.READY;translate(true)}
-                else needsModel("Tải gói một lần để dịch ngoại tuyến.")
-            }catch(_: TimeoutCancellationException){needsModel("Kiểm tra quá lâu. Chạm Tải gói để thử lại.")}
+                finishModelCheck(found)
+            }catch(_: TimeoutCancellationException){finishModelCheck(false)}
             catch(e: CancellationException){throw e}
-            catch(_: Exception){needsModel("Chưa kiểm tra được gói dịch.")}
+            catch(_: Exception){finishModelCheck(false)}
+        }
+    }
+    private fun finishModelCheck(found: Boolean) {
+        if(!active || draft.field!=currentField())return
+        models=if(found)ModelState.READY else ModelState.MISSING
+        view.canDownloadOffline=!found
+        if(draft.text.isBlank())showIdleStatus()
+    }
+    private fun showIdleStatus() {
+        val canTranslateOnline=onlineConfigured() && online.available()
+        when {
+            models==ModelState.READY || canTranslateOnline -> view.status(TranslationStatus.READY)
+            models==ModelState.CHECKING -> view.status(TranslationStatus.CHECKING,"Đang kiểm tra gói dịch…")
+            else -> view.status(TranslationStatus.NEEDS_MODEL,"Tải gói một lần để dịch ngoại tuyến.")
         }
     }
     private fun needsModel(message: String) {
         if(!active || draft.field!=currentField())return
         models=ModelState.MISSING
+        view.canDownloadOffline=true
         view.status(TranslationStatus.NEEDS_MODEL,message)
     }
     private fun cancelPending() {job?.cancel();modelsJob?.cancel();job=null;modelsJob=null}
     private fun download(wifiOnly: Boolean) {
         if(!active || currentField()!=draft.field || models!=ModelState.MISSING)return
         cancelPending();models=ModelState.DOWNLOADING
+        view.canDownloadOffline=false
         val source=draft.source;val target=draft.target;val field=draft.field
         view.status(TranslationStatus.DOWNLOADING,"Đang tải gói dịch…")
         modelsJob=scope.launch {
@@ -138,27 +156,75 @@ class KeyboardTranslator(
         val text=view.editor.text?.toString().orEmpty()
         if(text==draft.text)return
         draft.edit(text)
-        if(models==ModelState.READY)translate(true)
+        translate(true)
     }
     private fun translate(debounce: Boolean) {
-        if(models!=ModelState.READY || !active || draft.field!=currentField())return
+        if(models==ModelState.DOWNLOADING || !active || draft.field!=currentField())return
         job?.cancel();draft.invalidateResult();view.result("")
-        if(draft.text.isBlank()) {view.status(TranslationStatus.READY);return}
+        if(draft.text.isBlank()) {showIdleStatus();return}
         view.status(TranslationStatus.TRANSLATING,"Đang dịch…")
         val token=draft.version;val field=draft.field;val source=draft.source;val target=draft.target;val text=draft.text
         job=scope.launch {
-            if(debounce)delay(280)
+            if(debounce)delay(if(onlineConfigured() && online.available())650 else 280)
             if(!valid(token))return@launch
             try {
-                val result=withTimeout(30000){engine.translate(source,target,text)}
+                var cloudNotice: String?=null
+                if(source!=target && onlineSettings.enabled && online.available()) {
+                    try {
+                        val credentials=onlineCredentials()
+                        if(credentials!=null && onlineSettings.enabled && valid(token)) {
+                            if(SystemClock.elapsedRealtime()<temporaryCloudPauseUntil) {
+                                cloudNotice="Dịch trực tuyến đang tạm dừng."
+                            } else {
+                                val result=online.translate(credentials,source,target,text)
+                                if(result.isNotBlank()) {
+                                    publish(token,field,result,credentials.provider)
+                                    return@launch
+                                }
+                                cloudNotice="Dịch trực tuyến chưa trả kết quả."
+                            }
+                        }
+                    } catch(e: CancellationException) {throw e}
+                    catch(e: OnlineTranslationException) {
+                        cloudNotice=when(e.status) {
+                            401,403 -> "Dịch trực tuyến bị từ chối. Kiểm tra API key trong Cài đặt."
+                            429 -> "Dịch trực tuyến đã chạm hạn mức."
+                            else -> "Nhà cung cấp chưa dịch được cặp này."
+                        }
+                        if(valid(token) && e.status in listOf(401,403,429)) {
+                            temporaryCloudPauseUntil=SystemClock.elapsedRealtime()+60_000L
+                        }
+                    } catch(_: Exception) {
+                        cloudNotice="Chưa kết nối được dịch vụ dịch trực tuyến hoặc đọc API key."
+                    }
+                }
+                modelsJob?.join()
                 if(!valid(token))return@launch
-                if(result.isBlank()) {view.status(TranslationStatus.RETRY,"Chưa có bản dịch.");return@launch}
-                if(draft.accept(token,field,result)){view.status(TranslationStatus.READY);view.result(result)}
+                if(models!=ModelState.READY && source!=target) {
+                    val reason=cloudNotice ?: if(onlineSettings.enabled && !online.available())"Đang mất mạng." else null
+                    view.status(TranslationStatus.NEEDS_MODEL,listOfNotNull(reason,"Cần gói dịch ngoại tuyến.").joinToString(" "))
+                    return@launch
+                }
+                val result=if(source==target)text else withTimeout(30000){engine.translate(source,target,text)}
+                publish(token,field,result,showAttribution=source!=target,notice=cloudNotice)
             }catch(_: TimeoutCancellationException){if(valid(token))view.status(TranslationStatus.RETRY,"Dịch quá lâu.")}
             catch(e: CancellationException){throw e}
             catch(_: Exception){if(valid(token))view.status(TranslationStatus.RETRY,"Chưa dịch được câu này.")}
         }
     }
+    private fun publish(
+        token: Long,field: Long,result: String,provider: OnlineTranslationProvider?=null,
+        showAttribution: Boolean=true,notice: String?=null
+    ) {
+        if(!valid(token))return
+        if(result.isBlank()) {
+            view.status(TranslationStatus.RETRY,"Chưa có bản dịch.")
+        } else if(draft.accept(token,field,result)) {
+            view.status(TranslationStatus.READY)
+            view.result(result,provider,showAttribution,notice)
+        }
+    }
+    private fun onlineConfigured()=onlineSettings.enabled && onlineSettings.hasKey(onlineSettings.provider)
     private fun insertResult() {
         if(!active || currentField()!=draft.field || draft.result.isBlank() || view.editor.text.toString()!=draft.text)return
         if(!insert(draft.result)) {
@@ -172,7 +238,7 @@ class KeyboardTranslator(
         if(!active || draft.field!=currentField())return
         mutate {
             if(key=="CLOSE_TRANSLATION" || key=="TRANSLATE"){closePanel();return@mutate}
-            if(key=="RETURN"){if(draft.result.isNotBlank())insertResult()else view.onTranslate();return@mutate}
+            if(key=="RETURN"){if(draft.result.isBlank() && draft.text.isNotBlank())translate(false);return@mutate}
             if(key=="LANG") {session.language=EnabledLanguages.next(session.language,preferences.enabledLanguages);raw="";conversion++;choices=emptyList();keyboard.setCandidates(emptyList());update();return@mutate}
             if(key.startsWith("CANDIDATE:")) {
                 val parts=key.split(':',limit=3);val word=choices.getOrNull(parts.getOrNull(1)?.toIntOrNull() ?: -1) ?: return@mutate

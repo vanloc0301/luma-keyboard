@@ -58,6 +58,15 @@ class BundledSuggestionsTest {
         }
         val accented=advisor.predict("G",listOf("hẹn"),emptyList(),memory,"vi",true)
         assertTrue(FlickWord('a',"Gặp") in accented)
+        val competing=advisor.predict("",listOf("hẹn"),emptyList(),memory,"vi",true)
+        assertEquals('g',competing.first {it.word=="gặp"}.key)
+        assertNotEquals('g',competing.first {it.word=="giờ"}.key)
+        val withCycle=advisor.predict("",listOf("hẹn"),emptyList(),memory,"vi",true,reservedKey='g')
+        assertTrue(withCycle.any {it.word=="gặp" && it.key!='g'})
+        for((prefix,expected) in listOf("" to "việc","v" to "việc","vi" to "việc","g" to "gì")) {
+            val results=advisor.predict(prefix,listOf("tôi","đang","làm"),emptyList(),memory,"vi",true)
+            assertEquals(prefix,expected,results.first().word)
+        }
         assertTrue(advisor.predict("",emptyList(),emptyList(),memory,"vi",true).isNotEmpty())
         for((prefix,expected) in listOf("đang làm " to "gì","làm việc " to "ở","sẽ gửi " to "cho","cảm ơn " to "bạn")) {
             val prior=PredictionContext.priorWords(prefix)
@@ -124,5 +133,47 @@ class BundledSuggestionsTest {
         repeatChain()
         assertEquals("sẽ gặp lại vào mai",engine.suggest("",prior,memory,"vi",true))
         assertNull(engine.suggest("",prior,memory,"en",true))
+    }
+
+    @Test fun exactManualVietnameseSpellingRanksAheadAndKeepsOtherTones() {
+        val model=FlickPredictionEngine(listOf(
+            LexiconWord("xã",6f),LexiconWord("xa",5.5f),LexiconWord("xạ",4f),
+            LexiconWord("xà",3f),LexiconWord("xá",2f)
+        ),emptyMap(),PhrasePredictions(emptyMap()))
+        fun onX(memory: TypingMemory)=model.predict("xa",emptyList(),emptyList(),memory,"vi",true).first {it.key=='x'}
+        assertEquals("xã",onX(TypingMemory()).word)
+        val learned=onX(TypingMemory().record("vi","xa",null))
+        assertEquals("xa",learned.word)
+        assertEquals(setOf("xã","xạ","xà","xá"),learned.alternatives.toSet())
+    }
+
+    @Test fun typedPairsCanContinueAfterOneOrTwoRepetitions() {
+        val phrase=PhrasePredictions(emptyMap())
+        val chain=listOf("trưa","mình","ghé","quán","bánh","cuốn")
+        var memory=TypingMemory()
+        for((previous,word) in chain.zipWithNext())memory=memory.record("vi",word,previous)
+        assertEquals("ghé quán",phrase.suggest("gh",listOf("trưa","mình"),memory,"vi",true))
+        for((previous,word) in chain.zipWithNext())memory=memory.record("vi",word,previous)
+        assertEquals("ghé quán bánh cuốn",phrase.suggest("gh",listOf("trưa","mình"),memory,"vi",true))
+        assertEquals("ghé quán",phrase.suggest("gh",emptyList(),memory,"vi",true))
+    }
+
+    @Test fun learnedContextOutranksCommonWordsAndAvoidsRepeatingTheLastWord() {
+        val phrases=PhrasePredictions(emptyMap())
+        val model=FlickPredictionEngine(listOf(LexiconWord("và",8f),LexiconWord("có",8f),LexiconWord("đi",5f)),
+            mapOf("và" to listOf("và","có","đi")),phrases)
+        var memory=TypingMemory()
+        repeat(3) {
+            val sentence=listOf("trưa","mình","và","lan","ghé","quán","cũ")
+            sentence.forEachIndexed {index,word->
+                val context=sentence.take(index).takeLast(3)
+                memory=memory.record("vi",word,context.lastOrNull(),context=context)
+            }
+        }
+        val after=listOf("trưa","mình","và")
+        val results=model.predict("",after,emptyList(),memory,"vi",true)
+        assertEquals("lan ghé quán cũ",results.first().word)
+        assertFalse(results.any {it.word=="và"})
+        assertEquals("lan ghé quán cũ",phrases.suggest("",after,memory,"vi",true))
     }
 }

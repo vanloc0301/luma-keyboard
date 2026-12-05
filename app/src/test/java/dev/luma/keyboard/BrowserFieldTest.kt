@@ -4,7 +4,7 @@ import dev.luma.keyboard.engine.*
 import org.junit.Assert.*
 import org.junit.Test
 
-/** Address bars report URL + NO_SUGGESTIONS + NO_PERSONALIZED_LEARNING (Brave: inputType 0x80011, imeOptions 0x12000002). */
+/** Chromium's ordinary omnibox uses URL + NO_SUGGESTIONS (inputType 0x80011, imeOptions 0x12000002). */
 class BrowserFieldTest {
     private class Field: EditorPort {
         var committed="";var composing=""
@@ -32,6 +32,18 @@ class BrowserFieldTest {
         assertTrue(EditorPolicy(0x80011,0x12000002).vietnameseInUrl);assertFalse(EditorPolicy(0x80011,0x12000002).compose)
         assertEquals("chào bạn",typing("chaof banj"))
         assertEquals("tiếng việt",typing("tieengs vieetj"))
+    }
+    @Test fun normalAddressBarUsesDirectTelexAndPublicSuggestionsWithoutLearning() {
+        val policy=EditorPolicy(0x80011,0x12000002)
+        val field=Field()
+        val session=InputSession(field).apply {reset(policy);autoCap=false}
+        "tieengs".forEach {session.type(it.toString())}
+        assertEquals("tiếng",field.committed)
+        assertEquals("",field.composing)
+        assertTrue(session.directWord)
+        assertTrue(dev.luma.keyboard.ibbkey.IBBKeyFeatures.allowsFlick(policy))
+        assertFalse(TypingMemory.allowed(true,policy,InputLanguage.TELEX))
+        assertFalse(dev.luma.keyboard.ibbkey.IBBKeyFeatures.allowsFlick(EditorPolicy(0x80011,0x13000002)))
     }
     @Test fun domainsAndPathsStayLiteral() {
         assertEquals("google.com",typing("google.com"))

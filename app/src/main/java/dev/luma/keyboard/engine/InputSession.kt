@@ -28,6 +28,7 @@ class InputSession(private val port: EditorPort) {
     var composeWords=false
     /** Laban-style typing: the current word is committed directly and rewritten in place, so hosts draw no composing underline. */
     var directWrite=false
+    var onCorrectionUndone: (String)->Unit={}
     var capsLock = false
     var shifted = false
     private var lastSpaceAt = 0L
@@ -53,7 +54,8 @@ class InputSession(private val port: EditorPort) {
     // Raw (TYPE_NULL) editors often expose no text at all: an empty read is trusted there.
     fun directIntact(selectionStart: Int,selectionEnd: Int)=direct && selectionEnd>=selectionStart && port.beforeCursor(written.length).let { it==written || policy.raw && it.isEmpty() }
     /** Raw editors (terminals, games) get Telex only through direct key events: DEL + characters, never composing. */
-    private fun canDirect()=directWrite && !directBlocked && (policy.compose || policy.raw)
+    private fun canDirect()=(directWrite || policy.vietnameseInUrl) && !directBlocked &&
+        (policy.compose || policy.raw || policy.vietnameseInUrl)
     private fun show(text: String): Boolean {
         if(!direct)return port.compose(text)
         if(port.rewriteBefore(written,text)) { written=text;return true }
@@ -92,7 +94,7 @@ class InputSession(private val port: EditorPort) {
         lastSpaceAt = 0
         if(policy.url && urlLiteral(value)) return
         val lettersOrVni = value.length == 1 && (value[0].isLetter() || (language == InputLanguage.VNI && value[0] in '0'..'9' && !composer.isEmpty))
-        if (lettersOrVni && (policy.compose && (language.vietnamese || composeWords) || policy.vietnameseInUrl && language.vietnamese || policy.raw && language.vietnamese && (direct || canDirect()))) {
+        if (lettersOrVni && (policy.compose && (language.vietnamese || composeWords) || policy.vietnameseInUrl && (language.vietnamese || composeWords) || policy.raw && language.vietnamese && (direct || canDirect()))) {
             if (composer.length >= 64) finish()
             val char = if (shifted && value[0].isLetter()) value[0].uppercaseChar() else value[0]
             if(composer.isEmpty && canDirect()) { direct=true;written="" }
@@ -100,7 +102,7 @@ class InputSession(private val port: EditorPort) {
             compositionText = composer.append(char, language)
             if (!show(compositionText)) {
                 composer.clear(); compositionText = ""
-                if(wasDirect && policy.raw) port.commit(char.toString())
+                if(wasDirect && (policy.raw || policy.vietnameseInUrl)) port.commit(char.toString())
                 else if(wasDirect) { compositionText=composer.append(char,language);if(!port.compose(compositionText)) { composer.clear(); compositionText = "" } }
             }
         } else {
@@ -141,7 +143,15 @@ class InputSession(private val port: EditorPort) {
     }
     fun delete() {
         lastSpaceAt = 0;punctuationSpace=false
-        correctionUndo?.let { (expected,original) -> correctionUndo=null;if(policy.smartTyping && port.replaceBefore(expected,original)) { mayReopen=true;refreshCaps();return } }
+        correctionUndo?.let { (expected,original) ->
+            correctionUndo=null
+            if(policy.smartTyping && port.replaceBefore(expected,original)) {
+                mayReopen=true
+                onCorrectionUndone(original)
+                refreshCaps()
+                return
+            }
+        }
         if(externalWord.isNotEmpty()) {
             externalWord=if(deleteOfferedWord)""else externalWord.substring(0,externalWord.offsetByCodePoints(externalWord.length,-1))
             compositionText=externalWord

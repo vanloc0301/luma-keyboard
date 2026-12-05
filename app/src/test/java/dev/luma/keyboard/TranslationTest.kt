@@ -10,6 +10,8 @@ import dev.luma.keyboard.settings.KeyboardPreferences
 import dev.luma.keyboard.translation.*
 import dev.luma.keyboard.ui.IosKeyboardView
 import kotlinx.coroutines.*
+import org.json.JSONArray
+import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -126,5 +128,105 @@ class TranslationTest {
         val parts=SentenceSplitter.split(text);assertEquals(text,parts.joinToString(""));assertTrue(parts.size>=5)
         val out=runBlocking {SentenceSplitter.translate(" a. b\n\nc ") {"[$it]"}}
         assertEquals(" [a.] [b]\n\n[c] ",out)
+    }
+
+    @Test fun cloudNeedsOptInAndFallsBackOnNetworkLossOrProviderError() {
+        val activity=Robolectric.buildActivity(Activity::class.java).setup().get()
+        val scope=CoroutineScope(SupervisorJob()+Dispatchers.Main.immediate)
+        val keys=IosKeyboardView(activity)
+        val settings=OnlineTranslationSettings(activity)
+        val localRequests=mutableListOf<String>()
+        val cloudRequests=mutableListOf<String>()
+        val inserted=mutableListOf<String>()
+        var network=true
+        var model=false
+        var denied=false
+        var validated=true
+        val selected=OnlineTranslationProvider.MICROSOFT
+        val engine=object: TranslationEngine {
+            override suspend fun ready(source: String,target: String)=model
+            override suspend fun download(source: String,target: String,wifiOnly: Boolean)=error("Download requires consent")
+            override suspend fun translate(source: String,target: String,text: String): String {
+                localRequests.add(text)
+                return "local $text"
+            }
+            override fun close(){}
+        }
+        val online=object: OnlineTranslator {
+            override fun available()=network
+            override suspend fun translate(credentials: OnlineTranslationCredentials,source: String,target: String,text: String): String {
+                assertEquals(selected,credentials.provider)
+                cloudRequests.add(text)
+                if(denied)throw OnlineTranslationException(403)
+                return "cloud $text"
+            }
+        }
+        val controller=KeyboardTranslator(activity,scope,keys,{3L},{emptyList()},{inserted.add(it);true},{},engine,online,settings) {
+            if(validated)OnlineTranslationCredentials(selected,"test-placeholder","") else null
+        }
+        val panel=controller.view
+        activity.setContentView(panel)
+        fun enter(text: String) {
+            panel.editor.setText(text)
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1))
+        }
+        fun hasVisibleView(description: String): Boolean =
+            arrayListOf<View>().apply { panel.findViewsWithText(this,description,View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION) }
+                .any {it.visibility==View.VISIBLE}
+
+        assertFalse(settings.enabled)
+        controller.open(KeyboardPreferences(),3)
+        enter("mặc định")
+        assertTrue(cloudRequests.isEmpty())
+        assertTrue(hasVisibleView("Tải gói dịch"))
+
+        settings.enabled=true
+        validated=false
+        enter("thiếu key")
+        assertTrue(cloudRequests.isEmpty())
+        validated=true
+        enter("xin chào")
+        assertEquals("cloud xin chào",controller.draft.result)
+        assertEquals(listOf("xin chào"),cloudRequests)
+        assertTrue(localRequests.isEmpty())
+        assertFalse(hasVisibleView("Powered by Google Translate"))
+        controller.handle("RETURN")
+        assertTrue(inserted.isEmpty())
+        panel.onInsert()
+        assertEquals(listOf("cloud xin chào"),inserted)
+
+        model=true
+        controller.close()
+        controller.open(KeyboardPreferences(),3)
+        network=false
+        enter("mất mạng")
+        assertEquals("local mất mạng",controller.draft.result)
+        assertEquals(listOf("xin chào"),cloudRequests)
+        assertTrue(hasVisibleView("Powered by Google Translate"))
+
+        network=true
+        denied=true
+        enter("lỗi key")
+        assertEquals("local lỗi key",controller.draft.result)
+        enter("câu tiếp")
+        assertEquals("local câu tiếp",controller.draft.result)
+        assertEquals(listOf("xin chào","lỗi key"),cloudRequests)
+        assertEquals(listOf("cloud xin chào"),inserted)
+        controller.close();scope.cancel();activity.finish()
+    }
+
+    @Test fun cloudRequestsUseProviderLanguageCodesAndReadTheirResponseFormats() {
+        val text="Tiếng Việt: \"xin chào\"\n"
+        val google=translationRequest(OnlineTranslationProvider.GOOGLE,"vi","he",text)
+        assertEquals("https://translation.googleapis.com/language/translate/v2",google.url)
+        assertEquals(text,JSONObject(google.body).getString("q"))
+        assertEquals("iw",JSONObject(google.body).getString("target"))
+        assertEquals("שלום",translationText(OnlineTranslationProvider.GOOGLE,
+            """{"data":{"translations":[{"translatedText":"שלום"}]}}"""))
+        val azure=translationRequest(OnlineTranslationProvider.MICROSOFT,"zh","tl",text)
+        assertTrue(azure.url.endsWith("from=zh-Hans&to=fil"))
+        assertEquals(text,JSONArray(azure.body).getJSONObject(0).getString("Text"))
+        assertEquals("Chào bạn",translationText(OnlineTranslationProvider.MICROSOFT,
+            """[{"translations":[{"text":"Chào bạn","to":"vi"}]}]"""))
     }
 }

@@ -1,7 +1,12 @@
 package dev.luma.keyboard.engine
 
+import dev.luma.keyboard.ibbkey.EmailCompletion
+
 /** A word or continuation assigned to a physical QWERTY key. */
-data class FlickWord(val key: Char, val word: String) {
+data class FlickWord(
+    val key: Char,val word: String,val alternatives: List<String> = emptyList(),
+    val email: EmailCompletion?=null,val emphasized: Boolean=false
+) {
     companion object {
         fun glideAlternatives(active: String, ranked: List<String>): List<FlickWord> {
             val confirmed=TypingMemory.fold(active)
@@ -14,19 +19,32 @@ data class FlickWord(val key: Char, val word: String) {
             }
         }
 
-        fun place(raw: String, folded: String, ranked: List<String>): List<FlickWord> {
-            val occupied = mutableSetOf<Char>()
+        fun place(
+            raw: String, folded: String, ranked: List<String>,
+            contextual: Set<String> = emptySet(), reservedKey: Char? = null
+        ): List<FlickWord> {
+            val occupied=listOfNotNull(reservedKey).toMutableSet()
             return ranked.asSequence().filter { it.split(' ').all(PredictionContext::isWord) }.mapNotNull { word ->
                 val spelling = TypingMemory.fold(word.substringBefore(' '))
-                val key = when {
+                val preferred = when {
                     folded.isNotEmpty() && spelling.startsWith(folded) && spelling.length>folded.length ->
-                        spelling.asSequence().drop(folded.length).firstOrNull { it in 'a'..'z' && it !in occupied }
-                    spelling==folded && ' ' in word -> TypingMemory.fold(word.substringAfter(' ')).firstOrNull()
-                    else -> spelling.firstOrNull()
+                        spelling.drop(folded.length)
+                    spelling==folded && ' ' in word -> TypingMemory.fold(word.substringAfter(' ')).take(1)
+                    else -> spelling.take(1)
                 }
-                if (key == null || key !in 'a'..'z' || !occupied.add(key)) null
+                // A second plausible word can use its next letter if the first already has a suggestion.
+                val keys=if(word in contextual)preferred+spelling+
+                    TypingMemory.fold(word.substringAfter(' ',"")).take(1) else preferred
+                val key=keys.firstOrNull { it in 'a'..'z' && occupied.add(it) }
+                if (key == null) null
                 else FlickWord(key, WordSuggestions.preserveCase(raw, word))
-            }.take(6).toList()
+            }.take(6).toList().map { choice ->
+                val spelling=TypingMemory.fold(choice.word)
+                if(folded.isEmpty() || ' ' in choice.word)choice
+                else choice.copy(alternatives=ranked.asSequence()
+                    .filter { !it.equals(choice.word,true) && TypingMemory.fold(it)==spelling }
+                    .map { WordSuggestions.preserveCase(raw,it) }.distinct().take(7).toList())
+            }
         }
     }
 }

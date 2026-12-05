@@ -94,6 +94,14 @@ Tiến độ mới nhất:0.6.0/code15 release đã cài Redmi; dịch kiểu Gb
 ### Nhánh tùy biến `feature/flick-predictions`
 
 - [x] Hợp nhất hai commit Luma 0.6.1, kết hợp gõ trực tiếp với vuốt chọn từ, giữ giao diện Graphite và thanh công cụ. Tích hợp tách câu, cache phiên và chọn ngôn ngữ gần đây vào luồng dịch trên máy có bước Chèn.
+- [~] Dịch Google Cloud Translation hoặc Microsoft Translator bằng key cá nhân, mặc định tắt, có ML Kit dự phòng và Chèn riêng. Kiểm thử logic và dùng API key giả để kiểm tra lưu/xóa trong Android Emulator. Còn kiểm thử gọi trực tuyến với key hợp lệ và điện thoại thật.
+- [x] Tắt vuốt nối phím tại lớp cấu hình iBBKey, giữ lựa chọn Telex mặc định, giới hạn hàng Space/Enter và làm rõ Shift trong Graphite. Ẩn lịch sử clipboard khi tắt và thêm công tắc cho nút Dịch.
+- [~] Hiện thanh công cụ và gợi ý từ điển chung trên thanh địa chỉ, nhập Telex trực tiếp và không học nội dung URL. Kiểm tra JVM với thông số Chromium và so sánh Android Emulator. Còn nghiệm thu Bare/Brave và OEM.
+- [x] Học chữ gõ tay, hoàn tác tự sửa và cụm từ từ cặp đã nhập. Vuốt liên tiếp trên một phím để thay biến thể tại chỗ. Kiểm thử JVM xếp hạng và cụm có ngữ cảnh, Android Emulator thử thay biến thể rồi tự gõ lại để học `xa`.
+- [x] Gợi ý cụm theo thống kê ngữ cảnh 2–3 từ, giảm lặp từ vừa nhập, bổ sung tên miền và nhớ địa chỉ email trên máy. Android Emulator kiểm tra gõ lặp và vuốt cụm 4 từ, chọn tên miền và nhớ email qua hai lượt tự gõ.
+- [x] Trạng thái đúng cho Hoàn tác/Làm lại trong EditText chuẩn và đường kẻ Graphite trên bảng số/ký hiệu. Đã kiểm thử và xem ảnh từ Android Emulator.
+- [x] Graphite hàng cuối cao hơn hàng chữ 2,5%. Làm mới gợi ý từ kế tiếp sau khi vuốt và xếp lại khi đã gõ một hoặc hai ký tự. Kiểm tra JVM và Android Emulator, gồm chuỗi `hẹn → gặp → nhau`.
+- [ ] Nghiệm thu học cụm từ, gợi ý email, Hoàn tác/Làm lại trên điện thoại và ứng dụng đích ngoài EditText chuẩn.
 
 - [x] Gợi ý trên phím chữ và vuốt lên để chèn từ kèm dấu cách. Hỗ trợ Telex/VNI và English. Vuốt lên mặc định bật.
 - [x] Kiểm thử gõ thường, vuốt xuống ký hiệu, từ gợi ý đổi trong lúc vuốt và trường riêng tư. Kiểm thử trên Android Emulator với thao tác vuốt vào trình soạn thảo Android, cả sau dấu cách lẫn khi đang gõ tiền tố.

@@ -56,7 +56,7 @@ Script ADB cần `--serial <serial>`, dùng dữ liệu tổng hợp; một số
 
 Không log nội dung gõ/nét viết/audio; không học mật khẩu hoặc lịch sử gõ. Từ điển chỉ lưu mục tự thêm. Clipboard chỉ lưu khi bật, bỏ sensitive/password/incognito; mục không ghim TTL1 giờ. Micro chỉ mở sau quyền Android và thao tác Bắt đầu nghe, không tự bật khi mở bảng voice.
 
-Không gửi văn bản/nét viết/âm thanh lên dịch vụ nhận dạng. Internet phục vụ model Vosk do người dùng chọn và ML Kit tải/cập nhật model. ML Kit gửi metrics SDK theo điều khoản Google, đã công bố trong app. Không có Accessibility service.
+Nhận dạng chữ viết tay, giọng nói và bộ gõ xử lý trên máy. Internet phục vụ tải gói Vosk và ML Kit, cùng truy vấn văn bản trong bảng Dịch khi người dùng bật Dịch trực tuyến. ML Kit gửi số liệu sử dụng và hiệu năng của SDK theo điều khoản Google. Ứng dụng không dùng Accessibility service.
 
 Khóa ký, password/DPAPI, cấu hình SDK cá nhân, ảnh đính kèm, log kiểm thử máy riêng và thư mục build không thuộc repository công khai.
 
@@ -73,8 +73,14 @@ Mã ứng dụng do dự án viết chưa được chọn giấy phép mã ngu�
 ## Dịch và cá nhân hóa
 Trên nhánh iBBKey, bản dịch được xem trực tiếp ở bảng Dịch và chỉ đi vào ô nhập sau khi bấm **Chèn**. Bộ chọn nhớ cặp ngôn ngữ và danh sách gần đây, đồng thời đánh dấu gói có thể dùng ngoại tuyến.
 
-Dịch trong IME dùng [Google Translate](https://translate.google.com) qua [ML Kit on-device Translation](https://developers.google.com/ml-kit/language/translation). Tải gói theo thao tác rõ ràng (~30MB/ngôn ngữ), sau đó xử lý trên máy, không gửi câu nguồn/kết quả lên máy chủ hoặc lưu lịch sử. SDK gửi metrics và có thể cập nhật model theo [điều khoản ML Kit](https://developers.google.com/ml-kit/terms). Attribution chính thức từ bộ badge Google, giữ nguyên bitmap, chỉ dùng cạnh kết quả dịch; tài sản không thuộc giấy phép mã nguồn Luma. Bản dịch phù hợp giao tiếp thông thường, cần xem lại trước khi chèn.
+Dịch mặc định dùng Google Translate qua ML Kit. Bạn có thể tải gói (khoảng 30 MB mỗi ngôn ngữ) từ danh sách ngôn ngữ trong bảng Dịch. ML Kit xử lý văn bản trên thiết bị và có thể gửi số liệu sử dụng, hiệu năng hoặc tải bản cập nhật mô hình. [ML Kit Translation](https://developers.google.com/ml-kit/language/translation) · [Điều khoản ML Kit](https://developers.google.com/ml-kit/terms)
 
-Học từ/cặp từ opt-in, chỉ lưu đếm có giới hạn trên máy và có xóa; không câu thô/app/người nhận, không password/incognito/email/URL/NO_SUGGESTIONS/số/paste/voice. Không có federated upload. Chiều cao dọc-ngang riêng, mặt phím/khe hàng/cỡ chữ, xem trước và reset. Phím cách dùng nhãn theo ngôn ngữ.
+Trong **Cài đặt → Dịch**, chọn Google Cloud Translation hoặc Microsoft Translator, nhập API key và bấm **Lưu API key** trước khi bật **Dịch trực tuyến**. Với tài nguyên Azure theo vùng hoặc dùng chung cho nhiều dịch vụ, nhập thêm mã vùng. API key được mã hóa bằng Android Keystore. Khi bật, bản nháp trong bảng Dịch được gửi qua HTTPS đến nhà cung cấp đã chọn. Khi mất mạng hoặc dịch vụ gặp lỗi, ứng dụng dùng gói ML Kit đã tải. Ứng dụng không lưu lịch sử dịch. [Google Cloud Translation](https://cloud.google.com/translate) · [Xác thực Azure Translator](https://learn.microsoft.com/en-us/azure/ai-services/translator/text-translation/reference/authentication)
+
+Kết quả do Google Cloud hoặc ML Kit tạo có ghi nguồn Google Translate cạnh bản xem trước. Kết quả Microsoft hiển thị nhãn Microsoft Translator. [Quy định ghi nguồn Google](https://cloud.google.com/translate/attribution)
+
+Học từ đã gõ của iBBKey dùng tần suất và ngữ cảnh ngắn trên máy để xếp hạng từ và cụm. Bàn phím ghi nhận chữ gõ tay đã chốt và hoàn tác tự sửa. Trong một nhóm biến thể, vuốt tiếp trên cùng phím để đổi từ tại vị trí vừa chèn.
+
+Nhập `@` sau tên để thấy các tên miền thông dụng. **Nhớ địa chỉ email đã gõ** lưu trên máy các địa chỉ hoàn chỉnh bạn tự nhập. Địa chỉ được nhập lặp lại có thể hiện đậm khi bạn gõ tiền tố. Tắt công tắc này để xóa địa chỉ đã nhớ, hoặc dùng **Xóa từ đã học** trong **Chỉnh sửa và đề xuất** để xóa cả thống kê ngữ cảnh. Việc học bỏ qua trường nhạy cảm, chế độ riêng tư, thanh địa chỉ web, nội dung dán, bảng Dịch và giọng nói.
 
 Các script kiểm thử `scripts/redmi-*.py` yêu cầu `--serial <serial>` và nhận `--adb <đường-dẫn-adb>` (mặc định dùng `adb` trên PATH). Ví dụ: `python scripts/redmi-smoke.py --serial <serial> --adb C:/DevTools/android-sdk/platform-tools/adb.exe`. Đây là helper lịch sử cho debug fixture, không dùng để thay bản release trên điện thoại cá nhân.

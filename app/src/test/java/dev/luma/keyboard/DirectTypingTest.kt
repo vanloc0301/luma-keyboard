@@ -94,7 +94,7 @@ class DirectTypingTest {
         "tieengs ".forEach { l.type(it.toString()) }; assertEquals("tiếng ",legacy.text)
     }
     @Test fun restrictedEditorsAndCjkNeverWriteDirectly() {
-        for(type in listOf(0x11,0x21,0x81)) { // raw (0) is covered by RawTelexTest
+        for(type in listOf(0x21,0x81)) { // URLs and raw fields have dedicated tests.
             val p=DirectPort(); val s=InputSession(p).apply { autoCap=false;directWrite=true;reset(EditorPolicy(type)) }
             "tieengs".forEach { s.type(it.toString()) }; s.finish()
             assertEquals("type $type",0,p.rewrites); assertFalse(s.directWord)

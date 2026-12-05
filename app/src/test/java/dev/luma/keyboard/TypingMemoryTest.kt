@@ -1,6 +1,8 @@
 package dev.luma.keyboard
 
 import dev.luma.keyboard.engine.*
+import dev.luma.keyboard.ibbkey.EmailCompletions
+import dev.luma.keyboard.ibbkey.LearnedEmail
 import dev.luma.keyboard.settings.LearningStore
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -12,6 +14,23 @@ import org.robolectric.RuntimeEnvironment
 
 @RunWith(RobolectricTestRunner::class)
 class TypingMemoryTest {
+    @Test fun emailDomainOffersAppendTheMissingPartAndKnownAddressesAreBold() {
+        val candidates=EmailCompletions.suggest("locha9066@",emptyList(),false)
+        assertEquals("@gmail.com",candidates.first {it.key=='g'}.word)
+        assertEquals("@outlook.com",candidates.first {it.key=='o'}.word)
+        val gmail=EmailCompletions.suggest("locha9066@gm",emptyList(),true).first()
+        assertEquals("ail.com",gmail.email?.suffix)
+        val address="locha9066@gmail.com"
+        val one=EmailCompletions.suggest("loch",listOf(LearnedEmail(address,1)),false)
+        assertTrue(one.isEmpty())
+        val repeated=EmailCompletions.suggest("loch",listOf(LearnedEmail(address,2)),false).single()
+        assertEquals(address,repeated.word)
+        assertTrue(repeated.emphasized)
+        assertEquals("a9066@gmail.com",repeated.email?.suffix)
+        assertFalse(EmailCompletions.allowed(EditorPolicy(0x21,0x1000000)))
+        assertFalse(EmailCompletions.allowed(EditorPolicy(0x81)))
+        assertFalse(EmailCompletions.allowed(EditorPolicy(0x11)))
+    }
     @Test fun modelNormalizesFiltersAndBounds() {
         var memory=TypingMemory()
         listOf("abc123","a@b.com","https://abc.vn","hai từ","x","địt").forEach {memory=memory.record("vi",it,"xin")}
@@ -28,8 +47,8 @@ class TypingMemoryTest {
         assertFalse(TypingMemory.allowed(false,EditorPolicy(1),InputLanguage.TELEX))
         assertTrue(TypingMemory.allowed(true,EditorPolicy(1),InputLanguage.TELEX))
         val context=LearningContext();context.boundary("chào");context.reset();assertNull(context.confirmPending())
-        context.boundary("xin");assertEquals("xin",context.confirmPending()?.first)
-        context.boundary("chào");assertEquals("xin",context.confirmPending()?.second)
+        context.boundary("xin");assertEquals("xin",context.confirmPending()?.word)
+        context.boundary("chào");assertEquals(listOf("xin"),context.confirmPending()?.context)
     }
     @Test fun accentCompletionLocalRankingAndLanguageIsolation() {
         val advisor=ContextSuggestions(listOf(LexiconWord("chào",6f),LexiconWord("cháu",5f),LexiconWord("châu",4f),LexiconWord("bạn",6f),LexiconWord("mai",3f)))

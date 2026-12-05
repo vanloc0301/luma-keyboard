@@ -22,6 +22,7 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.ui.platform.LocalDensity
@@ -39,6 +40,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
@@ -51,8 +54,13 @@ import dev.luma.keyboard.engine.HandwritingLanguage
 import dev.luma.keyboard.R
 import dev.luma.keyboard.BuildConfig
 import dev.luma.keyboard.clipboard.ClipboardHistory
+import dev.luma.keyboard.ibbkey.IBBKeyFeatures
+import dev.luma.keyboard.translation.OnlineTranslationProvider
+import dev.luma.keyboard.translation.OnlineTranslationSettings
 import dev.luma.keyboard.voice.VoiceModels
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private data class Palette(val background: Color,val surface: Color,val text: Color,val secondary: Color,val line: Color,val accent: Color=Color(0xff0066d6),val onAccent: Color=Color.White)
 private val LocalPalette=staticCompositionLocalOf { Palette(Color(0xfff2f2f7),Color.White,Color(0xff151519),Color(0xff55555c),Color(0xffd1d1d6)) }
@@ -64,6 +72,7 @@ class SettingsActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val store=SettingsStore(this)
         val learningStore=LearningStore(this)
+        val translationSettings=OnlineTranslationSettings(this)
         setContent {
             val prefs by store.preferences.collectAsState(initial=KeyboardPreferences())
             val learning by learningStore.state.collectAsState(initial=LearningState())
@@ -79,7 +88,7 @@ class SettingsActivity : ComponentActivity() {
             BackHandler(enabled=screen!=0) { screen=0 }
             CompositionLocalProvider(LocalPalette provides palette) {
                 Column(Modifier.fillMaxSize().background(palette.background).statusBarsPadding().navigationBarsPadding().imePadding()) {
-                    val title=when(screen) { 1->"Gõ thử";2->"Ngôn ngữ";3->"Chủ đề";4->"Phản hồi bàn phím";5->"Quyền riêng tư";6->"Bàn phím một tay";7->"Nguồn và giấy phép";8->"Viết tay";9->"Lựa chọn ưu tiên";10->"Chỉnh sửa và đề xuất";11->"Từ điển cá nhân";12->"Bảng nhớ tạm";13->"Nhập bằng giọng nói";else->"Bàn phím" }
+                    val title=when(screen) { 1->"Gõ thử";2->"Ngôn ngữ";3->"Chủ đề";4->"Phản hồi bàn phím";5->"Quyền riêng tư";6->"Bàn phím một tay";7->"Nguồn và giấy phép";8->"Viết tay";9->"Lựa chọn ưu tiên";10->"Chỉnh sửa và đề xuất";11->"Từ điển cá nhân";12->"Bảng nhớ tạm";13->"Nhập bằng giọng nói";14->"Dịch";else->"Bàn phím" }
                     Box(Modifier.fillMaxWidth().heightIn(min=54.dp).padding(horizontal=8.dp)) {
                         Label(title,17,true,modifier=Modifier.align(Alignment.Center).padding(horizontal=64.dp,vertical=16.dp))
                         if(screen!=0) Box(Modifier.align(Alignment.CenterStart).size(48.dp).semantics { contentDescription="Quay lại Bàn phím" }.clickable(role=Role.Button) { screen=0 },contentAlignment=Alignment.Center) { Chevron(false,palette.accent) }
@@ -106,6 +115,8 @@ class SettingsActivity : ComponentActivity() {
                                 Separator()
                                 SettingsLink("Nhập bằng giọng nói",if(prefs.options.voiceEnabled)"Bật"else"Tắt") { screen=13 }
                                 Separator()
+                                SettingsLink("Dịch",if(translationSettings.enabled)"Trực tuyến"else"Trên máy") { screen=14 }
+                                Separator()
                                 SettingsLink("Chủ đề",prefs.theme.label.substringBefore(" ·")) { screen=3 }
                                 Separator()
                                 SettingsLink("Bàn phím một tay",when(prefs.oneHand) { OneHand.OFF->"Tắt";OneHand.LEFT->"Trái";OneHand.RIGHT->"Phải" }) { screen=6 }
@@ -121,8 +132,6 @@ class SettingsActivity : ComponentActivity() {
                                     Toggle("Xem trước ký tự",prefs.preview) { scope.launch { store.save(prefs.copy(preview=it)) } }
                                     Separator()
                                     Toggle("Phím tắt “.”",prefs.doubleSpace) { scope.launch { store.save(prefs.copy(doubleSpace=it)) } }
-                                    Separator()
-                                    Toggle("Vuốt để gõ",prefs.glide) { scope.launch { store.save(prefs.copy(glide=it)) } }
                                 }
                                 Footnote("Chạm hai lần vào dấu cách để chèn dấu chấm, theo sau là một dấu cách.")
                             }
@@ -131,7 +140,7 @@ class SettingsActivity : ComponentActivity() {
                                 Separator()
                                 SettingsLink("Quyền riêng tư","") { screen=5 }
                             }
-                            Footnote("Giữ dấu cách để di chuyển con trỏ. Chạm Shift hai lần để khóa chữ hoa. Vuốt để gõ hỗ trợ Việt, Anh, Nga, Đức, Pháp, Tây Ban Nha, Bồ Đào Nha và Ý.\n\nLuma ${BuildConfig.VERSION_NAME} · ${if(BuildConfig.DEBUG) "Bản phát triển" else "Bản release"}. Giọng nói xử lý ngoại tuyến; tiếng Việt có sẵn trong app. Độ chính xác gợi ý, tự sửa, vuốt và nhận giọng nói cần tiếp tục cải thiện.")
+                            Footnote("Giữ dấu cách để di chuyển con trỏ. Chạm Shift hai lần để khóa chữ hoa.\n\niBBKey ${BuildConfig.VERSION_NAME} · ${if(BuildConfig.DEBUG) "Bản phát triển" else "Bản release"}")
                         } else if(screen==2) {
                             Group("ĐANG SỬ DỤNG") {
                                 Choices(prefs.enabledLanguages,prefs.language,{ it.label }) { scope.launch { store.setLanguage(it) } }
@@ -170,12 +179,16 @@ class SettingsActivity : ComponentActivity() {
                             var confirmClear by remember {mutableStateOf(false)}
                             Group("CÁ NHÂN HÓA TRÊN MÁY") {
                                 Toggle("Học từ tôi thường gõ",learning.enabled) {scope.launch {learningStore.setEnabled(it)}}
+                                if(learning.enabled) {
+                                    Separator()
+                                    Toggle("Nhớ địa chỉ email đã gõ",learning.emailEnabled) {scope.launch {learningStore.setEmailEnabled(it)}}
+                                }
                                 Separator()
                                 SettingsLink(if(confirmClear)"Chạm lần nữa để xóa từ đã học" else "Xóa từ đã học",if(confirmClear)"Xóa" else "${learning.memory.words.size} từ") {
                                     if(confirmClear)scope.launch {learningStore.clear();confirmClear=false} else confirmClear=true
                                 }
                             }
-                            Footnote("Học từ trên máy mặc định bật và giúp xếp hạng gợi ý vuốt lên cùng Tự động sửa. Bàn phím chỉ lưu tần suất từ và cặp từ. Bỏ qua mật khẩu, chế độ riêng tư, email, địa chỉ web, ô yêu cầu tắt gợi ý, văn bản dán và giọng nói. Bạn có thể tắt hoặc xóa dữ liệu học bất cứ lúc nào.")
+                            Footnote("iBBKey học tần suất từ và ngữ cảnh ngắn trên máy. Khi bật Nhớ địa chỉ email, địa chỉ hoàn chỉnh được tự gõ lặp lại sẽ được ưu tiên. Tắt công tắc email để xóa các địa chỉ đã nhớ. Mật khẩu, ô riêng tư, thanh địa chỉ web và nội dung dán được bỏ qua.")
                             Group("TỰ ĐỘNG SỬA LỖI") {
                                 Toggle("Tự động sửa",o.autoCorrection) { scope.launch { store.save(prefs.copy(options=o.copy(autoCorrection=it))) } };Separator()
                                 Toggle("Tự động viết hoa đầu câu",prefs.autoCap) { scope.launch { store.save(prefs.copy(autoCap=it)) } }
@@ -197,6 +210,10 @@ class SettingsActivity : ComponentActivity() {
                             ClipboardSettings(prefs.options) { scope.launch { store.save(prefs.copy(options=it)) } }
                         } else if(screen==13) {
                             VoiceSettings(prefs) { scope.launch { store.save(prefs.copy(options=it)) } }
+                        } else if(screen==14) {
+                            TranslationPreferences(translationSettings,prefs.options.translationToolbar) {
+                                scope.launch {store.save(prefs.copy(options=prefs.options.copy(translationToolbar=it)))}
+                            }
                         } else if(screen==6) {
                             Group("") {
                                 Choices(OneHand.entries,prefs.oneHand,{ when(it) { OneHand.OFF->"Tắt";OneHand.LEFT->"Trái";OneHand.RIGHT->"Phải" } }) { scope.launch { store.save(prefs.copy(oneHand=it)) } }
@@ -212,10 +229,10 @@ class SettingsActivity : ComponentActivity() {
                             if(prefs.sound) Group("") { Stepper("Âm lượng",prefs.options.soundVolume,0,100,5,"${prefs.options.soundVolume}%") { scope.launch { store.save(prefs.copy(options=prefs.options.copy(soundVolume=it))) } } }
                             Footnote("Cường độ rung phụ thuộc phần cứng và cài đặt rung của điện thoại.")
                         } else if(screen==5) {
-                            Footnote("Học thói quen mặc định tắt. Khi bạn bật trong Chỉnh sửa và đề xuất, Luma lưu tần suất từ/cặp từ cục bộ, không lưu nguyên câu hoặc gửi model lên mạng; có công tắc dừng và nút Xóa từ đã học. Không học từ ô nhạy cảm, dữ liệu dán hay giọng nói.")
-                            Footnote("Dịch trên bàn phím mặc định dùng Google Translate qua ML Kit trên thiết bị. Gói dịch khoảng30MB/ngôn ngữ chỉ tải khi bạn chọn; SDK có thể tải cập nhật và gửi số liệu sử dụng/hiệu năng cho Google. iBBKey chỉ dịch trên máy, không lưu lịch sử dịch và chỉ chèn bản dịch khi bạn chọn Chèn.\n\nDịch tự động do Google Translate cung cấp; Google không bảo đảm độ chính xác, độ tin cậy, tính thương mại, sự phù hợp cho mục đích cụ thể hoặc việc không xâm phạm quyền. Hãy kiểm tra bản dịch trước khi chèn.\n\nhttps://translate.google.com · developers.google.com/ml-kit/terms")
+                            Footnote("Học từ đã gõ mặc định bật. iBBKey lưu thống kê từ và ngữ cảnh ngắn trên máy. Tính năng nhớ email có công tắc riêng trong Chỉnh sửa và đề xuất. Khi bật, iBBKey lưu cục bộ các địa chỉ hoàn chỉnh bạn tự gõ. Việc học bỏ qua ô nhạy cảm, thanh địa chỉ web, bảng Dịch, nội dung dán và giọng nói.")
+                            Footnote("Dịch mặc định chạy trên thiết bị bằng Google Translate qua ML Kit. Gói dịch khoảng 30 MB mỗi ngôn ngữ, tải khi bạn chọn. SDK có thể tải cập nhật và gửi số liệu sử dụng, hiệu năng cho Google. Khi bạn bật Dịch trực tuyến và lưu API key, nội dung đang nhập trong bảng Dịch được gửi qua HTTPS đến nhà cung cấp bạn chọn. iBBKey không lưu lịch sử dịch và chỉ ghi bản dịch vào ô nhập khi bạn bấm Chèn.\n\nDịch tự động do Google Translate cung cấp; Google không bảo đảm độ chính xác, độ tin cậy, tính thương mại, sự phù hợp cho mục đích cụ thể hoặc việc không xâm phạm quyền. Hãy kiểm tra bản dịch trước khi chèn.\n\ncloud.google.com/translate · developers.google.com/ml-kit/terms")
                             Footnote("Từ/cụm từ bạn tự thêm được lưu trong Từ điển cá nhân. Lịch sử bảng nhớ tạm mặc định tắt; khi bật, văn bản và ảnh sao chép mới được lưu cục bộ trong1giờ hoặc đến khi bạn xóa mục ghim. Quyền ảnh chỉ dùng cho tùy chọn lưu ảnh chụp màn hình mới. Không gửi clipboard lên mạng.")
-                            Footnote("Nội dung gõ, Pinyin, Kana và vuốt được xử lý trên thiết bị. Luma không ghi nhật ký nội dung gõ, không lưu nét viết và không học từ trường mật khẩu. Tùy chọn và emoji gần đây được lưu cục bộ.\n\nGiọng nói tiếng Việt dùng VietASR/Sherpa-ONNX; các ngôn ngữ khác dùng Vosk trên máy. Micro chỉ mở sau khi bạn cấp quyền và nhấn Bắt đầu nghe; ẩn bàn phím, đổi ô nhập hoặc nhấn Hủy sẽ dừng. Không lưu audio, không gửi âm thanh hoặc bản chép lời lên mạng. Mô hình Việt có sẵn; mô hình ngôn ngữ khác chỉ tải từ alphacephei.com khi bạn chọn Tải. Máy chủ tải mô hình có thể thấy địa chỉ IP và thông tin kết nối.\n\nViết tay dùng Google ML Kit Digital Ink. Mô hình (~20 MB/ngôn ngữ) được tải khi bạn chọn Tải mô hình; sau đó nhận dạng ngoại tuyến. SDK liên hệ Google để tải/cập nhật mô hình và gửi số liệu hiệu năng, sử dụng cùng thông tin thiết bị theo điều khoản ML Kit. Nội dung nét viết và kết quả nhận dạng được xử lý trên máy. Quyền Internet phục vụ tải mô hình Vosk và SDK này.\n\nĐiều khoản: developers.google.com/ml-kit/terms")
+                            Footnote("Bộ gõ, Pinyin, Kana và vuốt được xử lý trên thiết bị. Luma không ghi nhật ký nội dung gõ, không lưu nét viết và không học từ trường mật khẩu. Tùy chọn và emoji gần đây được lưu cục bộ.\n\nGiọng nói tiếng Việt dùng VietASR/Sherpa-ONNX; các ngôn ngữ khác dùng Vosk trên máy. Micro chỉ mở sau khi bạn cấp quyền và nhấn Bắt đầu nghe; ẩn bàn phím, đổi ô nhập hoặc nhấn Hủy sẽ dừng. Không lưu audio, không gửi âm thanh hoặc bản chép lời lên mạng. Mô hình Việt có sẵn; mô hình ngôn ngữ khác chỉ tải từ alphacephei.com khi bạn chọn Tải. Máy chủ tải mô hình có thể thấy địa chỉ IP và thông tin kết nối.\n\nViết tay dùng Google ML Kit Digital Ink. Mô hình (~20 MB/ngôn ngữ) được tải khi bạn chọn Tải mô hình; sau đó nhận dạng ngoại tuyến. SDK liên hệ Google để tải/cập nhật mô hình và gửi số liệu hiệu năng, sử dụng cùng thông tin thiết bị theo điều khoản ML Kit. Nội dung nét viết và kết quả nhận dạng được xử lý trên máy.\n\nĐiều khoản: developers.google.com/ml-kit/terms")
                             Group("") {
                                 SettingsLink("Xóa emoji gần đây","") { scope.launch { store.clearRecent();android.widget.Toast.makeText(this@SettingsActivity,"Đã xóa emoji gần đây",android.widget.Toast.LENGTH_SHORT).show() } }
                                 Separator()
@@ -263,7 +280,7 @@ class SettingsActivity : ComponentActivity() {
                     importantForAccessibility=android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
                     setOnTouchListener {_,_->true}
                 }
-            },update={it.updateState(prefs,dev.luma.keyboard.engine.EditorPolicy(1),false,false)},modifier=Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(p.surface))
+            },update={it.updateState(IBBKeyFeatures.keyboardPreferences(prefs),dev.luma.keyboard.engine.EditorPolicy(1),false,false)},modifier=Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(p.surface))
         }
         Footnote("Thay đổi được áp dụng ngay. Dùng Gõ thử ở màn hình chính để thử cảm giác chạm.")
     }
@@ -400,7 +417,6 @@ class SettingsActivity : ComponentActivity() {
     Group("THAO TÁC") {
         Stepper("Thời gian chạm và giữ",o.longPressDelay,200,800,20,"${o.longPressDelay} mili giây"){change(o.copy(longPressDelay=it))};Separator()
         Stepper("Giữ phím cách để di con trỏ",o.trackpadDelay,150,800,50,"${o.trackpadDelay} mili giây"){change(o.copy(trackpadDelay=it))};Separator()
-        Toggle("Xóa nguyên từ vừa vuốt",o.deleteGlideWord){change(o.copy(deleteGlideWord=it))};Separator()
         Toggle("Gõ không gạch chân",o.directTyping){change(o.copy(directTyping=it))}
     }
     Footnote("Gõ không gạch chân ghi chữ thẳng vào ô và sửa dấu tại chỗ như Laban Key. Nếu ô nhập không cho sửa an toàn, Luma tự quay lại cách gõ có gạch chân. Tiếng Trung/Nhật và bản dịch luôn dùng gạch chân.")
@@ -452,6 +468,98 @@ class SettingsActivity : ComponentActivity() {
 @Composable private fun Label(text: String,size: Int=16,bold: Boolean=false,color: Color=LocalPalette.current.text,modifier: Modifier=Modifier) {
     BasicText(text,modifier,style=TextStyle(color=color,fontSize=size.sp,lineHeight=(size*1.3).sp,fontFamily=LumaFont,fontWeight=if(bold) FontWeight.SemiBold else FontWeight.Normal))
 }
+
+@Composable private fun TranslationPreferences(settings: OnlineTranslationSettings,toolbar: Boolean,setToolbar: (Boolean)->Unit) {
+    val scope=rememberCoroutineScope()
+    val palette=LocalPalette.current
+    var enabled by remember {mutableStateOf(settings.enabled)}
+    var provider by remember {mutableStateOf(settings.provider)}
+    var hasKey by remember(provider) {mutableStateOf(settings.hasKey(provider))}
+    var apiKey by remember(provider) {mutableStateOf("")}
+    var region by remember(provider) {mutableStateOf(settings.region(provider))}
+    var busy by remember {mutableStateOf(false)}
+    var message by remember {mutableStateOf("")}
+
+    Group("") {
+        Toggle("Hiện Dịch trên thanh công cụ",toolbar,setToolbar)
+        Separator()
+        Toggle("Dịch trực tuyến",enabled) {enabled=it;settings.enabled=it}
+    }
+    Footnote("Khi bật và có API key, văn bản trong bảng Dịch được gửi khi bạn gõ đến nhà cung cấp đã chọn. Có thể phát sinh phí trên tài khoản API. Khi mất mạng hoặc dịch vụ gặp lỗi, bàn phím dùng gói ML Kit đã tải.")
+    Group("NHÀ CUNG CẤP") {
+        Choices(OnlineTranslationProvider.entries,provider,{it.label}) {
+            if(!busy) {provider=it;settings.provider=it;message=""}
+        }
+    }
+    Group("API KEY · ${if(hasKey)"ĐÃ LƯU" else "CHƯA LƯU"}") {
+        BasicTextField(
+            apiKey,{apiKey=it.take(256);message=""},
+            Modifier.fillMaxWidth().padding(16.dp).semantics {contentDescription="API key"},
+            singleLine=true,enabled=!busy,
+            textStyle=TextStyle(color=palette.text,fontFamily=LumaFont,fontSize=17.sp),
+            visualTransformation=PasswordVisualTransformation(),
+            keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Password,autoCorrectEnabled=false),
+            decorationBox={field ->
+                Box {
+                    if(apiKey.isEmpty())Label(if(hasKey)"Nhập API key mới" else "Nhập API key",17,color=palette.secondary)
+                    field()
+                }
+            }
+        )
+        val microsoft=provider==OnlineTranslationProvider.MICROSOFT
+        if(microsoft) {
+            Separator()
+            BasicTextField(
+                region,{region=it.take(40);message=""},
+                Modifier.fillMaxWidth().padding(16.dp).semantics {contentDescription="Vùng Azure"},
+                singleLine=true,enabled=!busy,
+                textStyle=TextStyle(color=palette.text,fontFamily=LumaFont,fontSize=17.sp),
+                keyboardOptions=KeyboardOptions(autoCorrectEnabled=false),
+                decorationBox={field ->
+                    Box {
+                        if(region.isEmpty())Label("Vùng Azure, ví dụ southeastasia",16,color=palette.secondary)
+                        field()
+                    }
+                }
+            )
+        }
+        if(apiKey.isNotBlank() && !busy) {
+            Separator()
+            SettingsLink("Lưu API key","") {
+                val selected=provider
+                val key=apiKey.trim()
+                val azureRegion=if(microsoft)region.trim().lowercase() else ""
+                busy=true
+                scope.launch {
+                    val saved=withContext(Dispatchers.IO) {runCatching {settings.saveKey(selected,key,azureRegion)}.isSuccess}
+                    if(saved) {apiKey="";region=azureRegion;hasKey=true}
+                    message=if(saved)"Đã lưu API key." else "Chưa lưu được. Kiểm tra API key và mã vùng."
+                    busy=false
+                }
+            }
+        }
+        if(hasKey && !busy) {
+            Separator()
+            SettingsLink("Xóa API key","") {
+                val selected=provider
+                busy=true
+                scope.launch {
+                    val removed=withContext(Dispatchers.IO) {runCatching {settings.deleteKey(selected)}.isSuccess}
+                    if(removed) {apiKey="";region="";hasKey=false}
+                    message=if(removed)"Đã xóa API key." else "Chưa xóa được API key."
+                    busy=false
+                }
+            }
+        }
+    }
+    if(message.isNotEmpty())Footnote(message)
+    Footnote(if(provider==OnlineTranslationProvider.GOOGLE)
+        "Dùng API key của dự án Google Cloud đã bật Cloud Translation API."
+    else
+        "Dùng key của Azure Translator. Nhập mã vùng nếu tài nguyên theo vùng hoặc dùng chung cho nhiều dịch vụ. Có thể để trống với tài nguyên Translator toàn cầu.")
+    Footnote("Có thể tải trước gói ngoại tuyến từ danh sách ngôn ngữ trong bảng Dịch. Bản dịch chỉ vào ô nhập khi bạn bấm Chèn.")
+}
+
 @Composable private fun Group(title: String,content: @Composable ColumnScope.()->Unit) {
     val p=LocalPalette.current
     Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {

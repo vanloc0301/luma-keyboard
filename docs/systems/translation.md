@@ -2,9 +2,11 @@
 
 ## Cấu hình iBBKey trên nền Luma 0.6.1
 
-- Máy dịch dùng ML Kit 17.0.3 và chỉ tải gói khi người dùng chọn. Phần Google Cloud Translation v2 được mô tả dưới đây thuộc upstream. Bản iBBKey không có đường gửi văn bản qua mạng để dịch.
+- Mặc định dùng ML Kit 17.0.3 và chỉ tải gói khi người dùng chọn. **Cài đặt → Dịch** có tùy chọn Google Cloud Translation v2 hoặc Microsoft Translator v3 dùng API key do người dùng nhập. Mã vùng Azure áp dụng cho tài nguyên theo vùng hoặc đa dịch vụ.
+- `OnlineTranslationSettings` giữ công tắc mặc định tắt, lựa chọn nhà cung cấp và key mã hóa AES-GCM bằng Android Keystore. `CloudTranslator` gửi JSON qua HTTPS tới endpoint cố định khi Android xác nhận Internet. Chỉ gửi bản nháp trong bảng Dịch, không lưu lịch sử hay nội dung lỗi từ máy chủ.
+- `KeyboardTranslator` ưu tiên nhà cung cấp đã chọn và chuyển sang `LocalTranslationEngine` khi mất mạng, chưa có key hoặc dịch vụ lỗi. Nếu thiếu gói ML Kit, người dùng chọn **Tải gói**. Danh sách ngôn ngữ cho phép tải trước gói của cặp hiện tại kể cả khi dịch trực tuyến đang hoạt động. Xác thực/hạn mức tạm ngừng gọi cloud trong phiên để tránh lặp yêu cầu. Nhãn nguồn theo kết quả thực tế.
 - Tích hợp tách câu/dòng và cache 128 đoạn trong bộ nhớ, xóa cache khi đóng bảng. Nguồn tối đa 2.000 ký tự, ô nguồn hiện tối đa ba dòng ở dọc hoặc hai dòng ở ngang. Nhớ cặp và ngôn ngữ gần đây, đánh dấu gói đã tải.
-- Bản dịch hiện trong vùng xem trước và chỉ chèn sau thao tác của người dùng. Dùng kiểm tra phiên ô nhập và phiên bản bản nháp. Nếu ứng dụng không nhận văn bản, bản nháp và kết quả giữ lại để thử lại.
+- Bản dịch hiện trong vùng xem trước và chỉ vào ô nhập khi bấm **Chèn**. Enter có thể yêu cầu dịch lại khi chưa có bản dịch. Dùng kiểm tra phiên ô nhập và phiên bản bản nháp để loại phản hồi cũ. Nếu ứng dụng không nhận văn bản, bản nháp và kết quả giữ lại để thử lại.
 
 ## Lịch sử upstream 0.6 (kiểu Gboard)
 

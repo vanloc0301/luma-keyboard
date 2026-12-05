@@ -21,6 +21,7 @@ class TranslationPanel(context: Context): LinearLayout(context) {
     var onSwap: ()->Unit={}
     var onClose: ()->Unit={}
     var onTranslate: ()->Unit={}
+    var onDownload: ()->Unit={}
     var onInsert: ()->Unit={}
     var onCancel: ()->Unit={}
     var onClear: ()->Unit={}
@@ -36,9 +37,13 @@ class TranslationPanel(context: Context): LinearLayout(context) {
     private var source="vi"
     private var target="en"
     private var translated=""
+    private var provider: OnlineTranslationProvider?=null
+    private var showAttribution=false
+    private var providerNotice: String?=null
     var recentSources=emptyList<String>()
     var recentTargets=emptyList<String>()
     var offlineLanguages=emptySet<String>()
+    var canDownloadOffline=false
     private var status=TranslationStatus.CHECKING
     private var message=""
     private val toolbar=LinearLayout(context)
@@ -49,7 +54,8 @@ class TranslationPanel(context: Context): LinearLayout(context) {
     private val action=button("Chèn") {
         when(status) {
             TranslationStatus.DOWNLOADING -> onCancel()
-            TranslationStatus.NEEDS_MODEL,TranslationStatus.RETRY -> onTranslate()
+            TranslationStatus.NEEDS_MODEL -> onDownload()
+            TranslationStatus.RETRY -> onTranslate()
             else -> if(translated.isNotBlank())onInsert()
         }
     }
@@ -61,6 +67,7 @@ class TranslationPanel(context: Context): LinearLayout(context) {
     private val meta=LinearLayout(context)
     private val output=TextView(context)
     private val badge=ImageView(context)
+    private val microsoftLabel=TextView(context).apply {text="Microsoft Translator";textSize=11f}
     init {
         orientation=VERTICAL;setPadding(dp(6),0,dp(6),dp(2))
         toolbar.gravity=Gravity.CENTER_VERTICAL;addView(toolbar,LayoutParams(-1,dp(40)))
@@ -93,6 +100,7 @@ class TranslationPanel(context: Context): LinearLayout(context) {
         meta.addView(output,LayoutParams(0,-2,1f))
         badge.scaleType=ImageView.ScaleType.FIT_CENTER;badge.contentDescription="Powered by Google Translate"
         meta.addView(badge,LayoutParams(dp(150),dp(18)))
+        meta.addView(microsoftLabel,LayoutParams(-2,-2).apply {marginStart=dp(8)})
         applyOrientation();palette(false)
     }
     private fun dp(value: Int)=(value*density).toInt()
@@ -109,7 +117,11 @@ class TranslationPanel(context: Context): LinearLayout(context) {
         if(status==value && this.message==message)return
         status=value;this.message=message;render()
     }
-    fun result(text: String){if(translated!=text){translated=text;render()}}
+    fun result(text: String,provider: OnlineTranslationProvider?=null,showAttribution: Boolean=true,notice: String?=null) {
+        if(translated==text && this.provider==provider && this.showAttribution==showAttribution && providerNotice==notice)return
+        if(translated.isNotBlank())popup?.dismiss()
+        translated=text;this.provider=provider;this.showAttribution=showAttribution;providerNotice=notice;render()
+    }
     private fun render() {
         val result=translated.isNotBlank()
         val label=when(status) {
@@ -127,12 +139,14 @@ class TranslationPanel(context: Context): LinearLayout(context) {
         output.text=if(result)translated else message
         output.contentDescription=if(result)"Bản dịch: $translated. Chạm để xem đầy đủ" else message
         output.isClickable=result;output.isFocusable=result
-        badge.visibility=if(result)View.VISIBLE else View.GONE
+        val microsoft=provider==OnlineTranslationProvider.MICROSOFT
+        badge.visibility=if(result && showAttribution && !microsoft)View.VISIBLE else View.GONE
+        microsoftLabel.visibility=if(result && showAttribution && microsoft)View.VISIBLE else View.GONE
     }
     fun clear(){popup?.dismiss();mutating=true;editor.text?.clear();mutating=false;translated="";render()}
     fun confirmDownload(download: (Boolean)->Unit) {
         val body=LinearLayout(context).apply {orientation=VERTICAL;setPadding(dp(12),dp(8),dp(12),dp(8))}
-        body.addView(TextView(context).apply {text="Tải gói ~30 MB/ngôn ngữ để dịch trên máy. Không gửi câu bạn gõ lên mạng. SDK Google có gửi số liệu sử dụng/hiệu năng. Hủy chờ không dừng tác vụ tải của SDK.";setTextColor(this@TranslationPanel.ink);textSize=14f},LayoutParams(-1,-2))
+        body.addView(TextView(context).apply {text="Tải gói ~30 MB/ngôn ngữ để dịch trên máy khi ngoại tuyến. SDK Google có gửi số liệu sử dụng/hiệu năng. Hủy chờ không dừng tác vụ tải của SDK.";setTextColor(this@TranslationPanel.ink);textSize=14f},LayoutParams(-1,-2))
         val window=PopupWindow(body,dp(300),-2,false)
         listOf("Tải qua Wi-Fi" to true,"Tải qua mạng hiện tại" to false).forEach {(label,wifi)->body.addView(button(label){window.dismiss();download(wifi)}.apply {setTextColor(if(dark)Color.CYAN else Color.BLUE)},LayoutParams(-1,dp(48)))}
         showPopup(window,body,action)
@@ -141,7 +155,19 @@ class TranslationPanel(context: Context): LinearLayout(context) {
         val body=TextView(context).apply {text=translated;textSize=16f;setTextColor(this@TranslationPanel.ink);setPadding(dp(12),dp(10),dp(12),dp(10));setTextIsSelectable(true)}
         val scroll=ScrollView(context).apply {addView(body)}
         val expanded=LinearLayout(context).apply {orientation=VERTICAL;addView(scroll,LayoutParams(-1,0,1f))}
-        expanded.addView(ImageView(context).apply {setImageResource(if(dark)R.drawable.google_translate_attribution_white else R.drawable.google_translate_attribution);scaleType=ImageView.ScaleType.FIT_CENTER;contentDescription="Powered by Google Translate"},LayoutParams(dp(150),dp(18)).apply {gravity=Gravity.END})
+        if(showAttribution) {
+            val label=provider?.label ?: "ML Kit · Ngoại tuyến"
+            expanded.addView(TextView(context).apply {
+                text=listOfNotNull(label,providerNotice).joinToString("\n")
+                textSize=11f;setTextColor(secondaryInk);setPadding(dp(12),dp(4),dp(8),dp(6))
+            },LayoutParams(-1,-2))
+            if(provider!=OnlineTranslationProvider.MICROSOFT) {
+                expanded.addView(ImageView(context).apply {
+                    setImageResource(if(dark)R.drawable.google_translate_attribution_white else R.drawable.google_translate_attribution)
+                    scaleType=ImageView.ScaleType.FIT_CENTER;contentDescription="Powered by Google Translate"
+                },LayoutParams(dp(150),dp(18)).apply {gravity=Gravity.END})
+            }
+        }
         showPopup(PopupWindow(expanded,dp(300),dp(208),false),expanded,output)
     }
     private fun popupWidth()=(if(width>0)width else resources.displayMetrics.widthPixels)-dp(12)
@@ -162,6 +188,11 @@ class TranslationPanel(context: Context): LinearLayout(context) {
         }
 
         val recent=(if(isSource)recentSources else recentTargets).filter {TranslationLanguages.known(it)}
+        if(canDownloadOffline) {
+            body.addView(button("Tải gói ngoại tuyến cho cặp hiện tại"){window.dismiss();onDownload()}.apply {
+                setTextColor(selectionColor);textSize=14f
+            },LayoutParams(-1,dp(48)))
+        }
         if(recent.isNotEmpty()){header("GẦN ĐÂY");recent.forEach(::row)}
         header("TẤT CẢ NGÔN NGỮ");TranslationLanguages.all.forEach {row(it.code)}
         showPopup(window,scroll,toolbar,dp(6))
@@ -174,6 +205,7 @@ class TranslationPanel(context: Context): LinearLayout(context) {
     fun palette(value: Boolean) {
         dark=value;setBackgroundColor(if(dark)Color.rgb(51,51,51)else Color.rgb(213,215,223))
         listOf(back,from,to,swap,output,editor,clearSource).forEach {it.setTextColor(ink)}
+        microsoftLabel.setTextColor(secondaryInk)
         editor.setHintTextColor(if(dark)Color.LTGRAY else Color.DKGRAY)
         editor.background=GradientDrawable().apply {setColor(if(dark)Color.rgb(75,75,78)else Color.WHITE);cornerRadius=dp(22).toFloat()}
         meta.background=GradientDrawable().apply {setColor(if(dark)Color.rgb(62,62,66)else Color.rgb(240,242,246));cornerRadius=dp(10).toFloat()}

@@ -24,38 +24,67 @@ class FlickPredictionEngine(
     private val foldedContexts=continuations.keys.groupBy { TypingMemory.fold(it) }
 
     fun predict(raw: String,prior: List<String>,personal: List<PersonalWord>,memory: TypingMemory,
-        language: String,blockOffensive: Boolean): List<FlickWord> {
+        language: String,blockOffensive: Boolean,reservedKey: Char?=null): List<FlickWord> {
         val normalized=Normalizer.normalize(raw,Normalizer.Form.NFC)
         val folded=TypingMemory.fold(normalized)
         val explicitAccents=folded!=normalized.lowercase(Locale.ROOT)
         val contextScores=contextScores(prior)
-        val wordCounts=memory.words.asSequence().filter { it.language==language && it.count>=2 }.associate { it.word to it.count }
+        val wordCounts=memory.words.asSequence().filter { it.language==language }.associate { it.word to it.count }
         val previous=prior.lastOrNull()
-        val pairCounts=memory.pairs.asSequence().filter { it.language==language && it.previous==previous && it.count>=2 }
+        val pairCounts=memory.pairs.asSequence().filter { it.language==language && it.previous==previous }
             .associate { it.word to it.count }
+        val contextKeys=(2..minOf(3,prior.size)).associate {depth->TypingMemory.contextKey(prior.takeLast(depth)) to depth}
+        val familiar=memory.transitions.asSequence().filter {it.language==language && it.context in contextKeys && it.count>=2}
+            .groupBy(LearnedTransition::word).mapValues {(_,matches)->matches.maxOf {16f+contextKeys.getValue(it.context)*3f+ln(1f+it.count)*4f}}
         val custom=personal.asSequence().filter { normalized.isNotEmpty() && !it.word.contains(' ') }
             .associate { it.word.lowercase(Locale.ROOT) to it.word }
         val base=if(folded.isEmpty())common else byPrefix[folded].orEmpty()
-        val candidates=(custom.values+base+contextScores.keys+wordCounts.keys+pairCounts.keys)
+        val typedExact=normalized.lowercase(Locale.ROOT)
+        val candidates=(custom.values+base+contextScores.keys+wordCounts.keys+pairCounts.keys+familiar.keys+
+            listOf(typedExact).filter { language=="vi" && !explicitAccents && it.length>=2 && PredictionContext.isWord(it) })
             .distinctBy { it.lowercase(Locale.ROOT) }
         val ranked=candidates.asSequence().filter { word ->
-            val matches=if(explicitAccents)word.startsWith(normalized,true) else TypingMemory.fold(word).startsWith(folded)
-            matches && !word.equals(normalized,true) && (!blockOffensive || !WordSuggestions.offensive(word))
+            val matches=folded.isEmpty() || if(explicitAccents)word.startsWith(normalized,true) else TypingMemory.fold(word).startsWith(folded)
+            matches && (folded.isNotEmpty() || !word.equals(previous,true)) &&
+                (!word.equals(normalized,true) || language=="vi" && !explicitAccents) &&
+                (!blockOffensive || !WordSuggestions.offensive(word))
         }.sortedByDescending { word ->
             val lower=word.lowercase(Locale.ROOT)
             val frequency=frequencies[lower] ?: if(lower in contextScores)5f else 0f
-            val habit=wordCounts[lower]?.let { ln(1f+it)*1.7f } ?: 0f
-            val pair=pairCounts[lower]?.let { 12f+ln(1f+it)*3.5f } ?: 0f
-            val exactPrefix=if(normalized.isNotEmpty() && word.startsWith(normalized,true))1.2f else 0f
-            frequency+(contextScores[lower] ?: 0f)+habit+pair+exactPrefix+(if(lower in custom)7f else 0f)
+            val habit=wordCounts[lower]?.let { ln(1f+it)*3.3f } ?: 0f
+            val pair=pairCounts[lower]?.let {if(it==1)5f else 12f+ln(1f+it)*3.5f} ?: 0f
+            val exactPrefix=if(normalized.isNotEmpty() && lower!=typedExact && word.startsWith(normalized,true))1.2f else 0f
+            val confirmedSpelling=if(lower==typedExact && lower in wordCounts)12f else 0f
+            val contextEvidence=(contextScores[lower] ?: 0f)+pair+(familiar[lower] ?: 0f)
+            val shortPrefixEvidence=if(folded.length in 1..2)contextEvidence*.22f else 0f
+            val genericPenalty=if(folded.isEmpty() && prior.isNotEmpty() && contextEvidence==0f)5f else 0f
+            val recentPenalty=if(folded.isEmpty() && lower in prior && lower !in familiar)3f else 0f
+            frequency+contextEvidence+shortPrefixEvidence+habit+exactPrefix+confirmedSpelling-genericPenalty-recentPenalty+
+                (if(lower in custom)7f else 0f)
         }.toList()
         val shortcut=personal.firstOrNull {
             folded.isNotEmpty() && it.shortcut.isNotEmpty() && it.shortcut.equals(normalized,true)
         }?.word?.takeIf { !blockOffensive || it.split(' ').none(WordSuggestions::offensive) }
         val phrase=phrases.suggest(normalized,prior,memory,language,blockOffensive)
-        val choices=(listOfNotNull(shortcut,phrase)+ranked).distinct()
+            ?.takeUnless {folded.isEmpty() && it.substringBefore(' ').equals(previous,true)}
+        val contextual=if(folded.isEmpty() && prior.isNotEmpty())ranked.filter {
+            val word=it.lowercase(Locale.ROOT)
+            word in contextScores || word in pairCounts || word in familiar || (wordCounts[word] ?: 0)>=3
+        } else emptyList()
+        val diverse=if(contextual.isEmpty())ranked else {
+            val seen=contextual.toHashSet()
+            contextual+ranked.asSequence().filterNot {it in seen}.take(2).toList()
+        }
+        val choices=(listOfNotNull(shortcut,phrase)+diverse).distinct()
             .filter { it.length<=MAX_DISPLAY_LENGTH }
-        return FlickWord.place(normalized,folded,choices)
+        val contextualChoices=if(prior.isEmpty())emptySet() else choices.filterTo(mutableSetOf()) {word->
+            val first=word.substringBefore(' ').lowercase(Locale.ROOT)
+            word==phrase || first in contextScores || first in pairCounts || first in familiar
+        }
+        return FlickWord.place(normalized,folded,choices,contextualChoices,reservedKey).map {candidate->
+            val first=candidate.word.substringBefore(' ').lowercase(Locale.ROOT)
+            if(first in familiar && candidate.word==phrase)candidate.copy(emphasized=true) else candidate
+        }
     }
 
     /** Conservative Vietnamese boundary correction using the same context and personal counts as flick. */

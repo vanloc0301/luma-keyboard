@@ -16,7 +16,7 @@ data class EditorPolicy(val inputType: Int, val imeOptions: Int = 0) {
     val noLearning = password || imeOptions and 0x1000000 != 0
     // SHORT_MESSAGE is prose too; NO_SUGGESTIONS must not disable Vietnamese input.
     val compose = typeClass == 1 && !password && !email && !url
-    // Address bars (URL variation) double as search boxes: Telex only (no learning/suggestions); InputSession keeps domains literal.
+    // Address bars double as search boxes. InputSession keeps domains literal, and learning requires smartTyping.
     val vietnameseInUrl = url && !password
     val smartTyping = compose && inputType and 0x80000 == 0
     val action = imeOptions and 0xff

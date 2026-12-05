@@ -1,6 +1,29 @@
 # Luma 0.6.1/code16 — gõ không gạch chân, gõ Việt trong trình duyệt, thanh công cụ trên; đã cài Redmi
 Ngày 2026-12-06. Đã commit 25f6a40 và push main lên GitHub (gồm 0.6.0–0.6.1); không tạo tag/Release, Release vẫn 0.4.1. APK outputs/LumaKeyboard-0.6.1-release.apk SHA c34035ff884fc9cfd7f4874e69d3fabf04065c6595d77085e716133727da5538, ký khóa release, install -r Redmi.
 
+## iBBKey · Từ kế tiếp và Graphite 2,5%
+
+- Hàng cuối Graphite cao hơn hàng chữ 2,5% theo chiều cao hiện hành, thay mức 4% trước đó.
+- Dự đoán tính từ ngữ cảnh đã kiểm tra ngay khi chèn kết quả vuốt. Hai ký tự đầu của từ kế tiếp được xử lý không qua khoảng chờ gộp phím, tăng trọng số ngữ cảnh trên các ứng viên khớp tiền tố. Gợi ý cùng chữ đầu đủ liên quan có thể dùng chữ kế tiếp để cùng xuất hiện. Giữ vị trí vuốt đổi biến thể.
+- Bổ sung 34 ngữ cảnh hội thoại tiếng Việt và 10 ngữ cảnh tiếng Anh. Tăng một phần điểm cho cặp từ đã gõ một lần, giữ ưu tiên cao cho cặp lặp và ngữ cảnh nhiều từ.
+- APK `outputs/iBBKey-0.6.1-tu-ke-tiep-debug.apk` đã xác minh chữ ký debug. Build và 174 kiểm thử JVM đạt, 1 benchmark bỏ qua, lint 0 lỗi. Android Emulator xác nhận vuốt `gặp` sau `hẹn`, nhìn thấy `lại` và `nhau`, rồi lọc bằng `n` hoặc `nh` và vuốt chèn `nhau`. Đã thử lại vuốt từ và cụm Việt/Anh. Ảnh Graphite tại `outputs/ibbkey-graphite-25.png`. Chưa kiểm tra trên điện thoại thật.
+
+## iBBKey · Gợi ý theo ngữ cảnh, email và Graphite
+
+- Xếp hạng theo tần suất người dùng, cặp từ và thống kê nối tiếp theo khóa băm của 2–3 từ trước. Ưu tiên cụm từng gõ, giảm gợi ý chung và bỏ từ vừa nhập khỏi các đề xuất kế tiếp. Dữ liệu từ/cặp cũ được đọc bình thường.
+- Gợi ý tên miền sau `@` và địa chỉ hoàn chỉnh in đậm khi có tiền tố khớp và đã được tự gõ ít nhất hai lần. Bộ nhớ email riêng lưu tối đa 32 địa chỉ cục bộ, dùng công tắc trong **Chỉnh sửa và đề xuất**. Tắt công tắc email xóa các địa chỉ đã nhớ. Kiểm tra tiền tố và phần sau con trỏ trước khi chèn.
+- Hoàn tác/Làm lại bắt đầu ở trạng thái mờ và cập nhật theo thao tác sửa của trình soạn thảo. Graphite dùng cùng đường kẻ kim loại ở bảng số, ký hiệu và bàn phím số.
+- APK `outputs/iBBKey-0.6.1-goi-y-email-debug.apk` đã xác minh chữ ký debug. Build đạt, 174 kiểm thử JVM đạt, 1 benchmark bỏ qua theo mặc định, lint 0 lỗi và 49 cảnh báo. Android Emulator API 36 kiểm tra lưu ngữ cảnh qua hai lượt gõ và chèn `ghé quán bánh cuốn`, tự gõ lại `xa`, hoàn thành Gmail/Outlook, học email và trạng thái Hoàn tác/Làm lại trong EditText. Ảnh bảng số/ký hiệu Graphite ở thư mục `outputs`. Chưa nghiệm thu trên điện thoại thật.
+
+## iBBKey · Dịch trực tuyến, thanh địa chỉ và học từ
+
+- Cài đặt Dịch có Google Cloud Translation v2 và Microsoft Translator v3. Dịch trực tuyến mặc định tắt. Nhập và lưu API key bằng Android Keystore. Khi mất mạng hoặc dịch vụ từ chối, dùng gói ML Kit đã tải. Chỉ nút **Chèn** ghi bản xem trước vào ứng dụng đích. Ghi nguồn Google cho kết quả Google Cloud/ML Kit, riêng Microsoft có nhãn của Microsoft.
+- Ô địa chỉ thường hỗ trợ toolbar và vuốt từ điển chung. Gõ Telex trực tiếp, vẫn kiểm tra nội dung trước khi sửa dấu và giữ URL khi gõ tên miền/đường dẫn. Ô riêng tư không xem gợi ý; mọi ô URL không dùng dữ liệu học. Bỏ vùng công cụ phụ dưới phím khi đã hiện toolbar; thu vùng đổi ngôn ngữ khi tắt toolbar.
+- Graphite giữ hàng Space/Enter cao hơn hàng chữ 4% ở mọi mức chỉnh. Shift có nền và vạch lam rõ hơn. Gợi ý hàng trên giữ đủ chữ trong lúc vuốt và có nhịp bay riêng trước khi mờ. Clipboard theo công tắc lịch sử; Dịch có công tắc hiển thị riêng.
+- Telex là lựa chọn hoạt động mặc định và subtype mặc định của Android khi chưa chọn riêng. `IBBKeyFeatures` tắt vuốt từ qua nhiều phím tại điểm vào bàn phím; giữ engine và định dạng cài đặt Luma để hợp nhất sau này.
+- Học chữ người dùng tự chốt, ưu tiên chính tả từng nhập và ghi nhận hoàn tác tự sửa. Gợi ý học từ/cặp từ cục bộ, dùng cặp lặp và ngữ cảnh để mở rộng cụm. Vuốt lại trên cùng phím đổi biến thể có kiểm tra từ vừa chèn và văn bản ngay trước con trỏ. Chỉ giữ biến thể cuối để học khi người dùng xác nhận tiếp tục.
+- APK `outputs/iBBKey-0.6.1-dich-va-goi-y-debug.apk`. Build debug và lint đạt, 172 kiểm thử JVM đạt, một benchmark bỏ qua theo mặc định, lint 0 lỗi và 49 cảnh báo. Emulator API 36 chạy bộ IME và kiểm tra lại trên hồ sơ trống việc đổi biến thể, học `xa`, học và vuốt cụm `ghé quán bánh cuốn`, Telex và mã hóa khóa hai nhà cung cấp. Thử trên Chrome thật của emulator, thấy toolbar và gợi ý, gõ `tieengs → tiếng` không có gạch chân và vuốt `xa → xã`. Chưa kiểm tra trên Bare, Brave hoặc điện thoại thật. Gọi dịch trực tuyến thật cần key hợp lệ.
+
 ## Tích hợp Luma 0.6.1 vào iBBKey
 
 - Hợp nhất `25f6a40` và `b8abbaf`. Giữ iBBKey Graphite, vuốt từ, thanh công cụ riêng và học cục bộ. Thêm gõ trực tiếp có kiểm tra nội dung, Telex trong ô địa chỉ, trackpad và vùng chạm mới của Luma; phần bo phím/giao diện mới chỉ áp dụng ở chủ đề ngoài Graphite.

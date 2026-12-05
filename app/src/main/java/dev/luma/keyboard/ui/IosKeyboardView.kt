@@ -16,6 +16,8 @@ import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityManager
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityNodeProvider
+import dev.luma.keyboard.ibbkey.IBBKeyFeatures
+import dev.luma.keyboard.ibbkey.EmailCompletions
 import androidx.core.graphics.ColorUtils
 import dev.luma.keyboard.emoji.EmojiRepository
 import dev.luma.keyboard.R
@@ -135,7 +137,8 @@ class IosKeyboardView(context: Context) : View(context) {
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
     private val flickThreshold get()=max(touchSlop+2*dp,min(24*dp,rowHeight*.52f))
     private val showFlickWords get()=preferences.options.flickWords &&
-        preferences.language.supportsFlickWords && policy.smartTyping && !policy.noLearning &&
+        (preferences.language.supportsFlickWords && IBBKeyFeatures.allowsFlick(policy) ||
+            EmailCompletions.allowed(policy) && flickWords.any {it.email!=null}) &&
         mode==LayoutMode.LETTERS && !searching && !translationMode
     private val dark get() = preferences.theme.isDark(resources.configuration.uiMode)
     private val graphite get() = preferences.theme==KeyboardTheme.GRAPHITE
@@ -150,7 +153,7 @@ class IosKeyboardView(context: Context) : View(context) {
     private val conversionStrip get() = mode==LayoutMode.LETTERS && !searching && policy.compose &&
         (preferences.language.kana || preferences.language==dev.luma.keyboard.engine.InputLanguage.CHINESE_PINYIN)
     private val landscape get() = resources.configuration.orientation==Configuration.ORIENTATION_LANDSCAPE
-    private val showToolbar get()=preferences.options.topToolbar && policy.compose && !policy.noLearning &&
+    private val showToolbar get()=preferences.options.topToolbar && IBBKeyFeatures.allowsEditingTools(policy) &&
         !searching && !translationMode && mode!=LayoutMode.EMOJI && mode!=LayoutMode.NUMBER_PAD
     private val toolbarHeight get()=if(showToolbar)(if(landscape)32f else 42f)*unit*(if(graphite).86f else 1f) else 0f
     private val dismissGripHeight get()=if(preferences.options.swipeToDismiss && !showToolbar && !conversionStrip && !translationMode &&
@@ -161,13 +164,19 @@ class IosKeyboardView(context: Context) : View(context) {
     private var measuredRowLimit=Float.MAX_VALUE
     private val compactGraphite get() = graphite && !searching && !translationMode &&
         (mode==LayoutMode.LETTERS || mode==LayoutMode.NUMBERS || mode==LayoutMode.SYMBOLS)
-    private val lastRowScale get() = if(compactGraphite).94f else 1f
+    private val lastRowScale get() = if(compactGraphite)1.025f else 1f
     private val effectiveRowHeight get(): Float {
         val preferred=if(landscape)preferences.landscapeRowHeight.coerceIn(28,48) else preferences.rowHeight.coerceIn(42,76)
         return min(preferred*(if(compactGraphite).91f else 1f),measuredRowLimit)
     }
     private val hasHandwriting get()=policy.compose && preferences.language==dev.luma.keyboard.engine.InputLanguage.CHINESE_PINYIN
-    private val footerHeight get() = (if(sideTools || showToolbar && !hasHandwriting)0f else if(landscape)30f else if(translationMode)42f else 66f) * unit
+    private val footerHeight get() = when {
+        sideTools || showToolbar && !hasHandwriting -> 0f
+        landscape -> 30f * unit
+        translationMode -> 42f * unit
+        policy.url -> if(preferences.options.languageKey)40f*unit else 0f
+        else -> 66f * unit
+    }
     /** Phone landscape (iPhone style): tool icons live in narrow side columns, so no footer row steals height. */
     private val sideTools get() = ios26 && landscape && resources.configuration.smallestScreenWidthDp<600 && mode!=LayoutMode.EMOJI && !searching
     private var sideWidth=0f
@@ -232,9 +241,13 @@ class IosKeyboardView(context: Context) : View(context) {
         invalidate()
         sendAccessibilityEvent(AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED)
     }
-    fun setEditingState(enabled: Boolean,canCopy: Boolean,canPaste: Boolean) {
-        if(editingEnabled==enabled && copyEnabled==canCopy && pasteEnabled==canPaste)return
+    private var undoEnabled=false
+    private var redoEnabled=false
+    fun setEditingState(enabled: Boolean,canCopy: Boolean,canPaste: Boolean,canUndo: Boolean=false,canRedo: Boolean=false) {
+        if(editingEnabled==enabled && copyEnabled==canCopy && pasteEnabled==canPaste &&
+            undoEnabled==canUndo && redoEnabled==canRedo)return
         editingEnabled=enabled;copyEnabled=canCopy;pasteEnabled=canPaste
+        undoEnabled=canUndo;redoEnabled=canRedo
         if(showToolbar) {
             invalidate()
             sendAccessibilityEvent(AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED)
@@ -244,7 +257,8 @@ class IosKeyboardView(context: Context) : View(context) {
     private fun isKeyEnabled(value: String)=when(value) {
         "EDIT_COPY" -> editingEnabled && copyEnabled
         "EDIT_PASTE" -> editingEnabled && pasteEnabled
-        "EDIT_UNDO","EDIT_REDO" -> editingEnabled
+        "EDIT_UNDO" -> editingEnabled && undoEnabled
+        "EDIT_REDO" -> editingEnabled && redoEnabled
         "CLIPBOARD" -> preferences.options.clipboardEnabled
         else -> true
     }
@@ -262,9 +276,10 @@ class IosKeyboardView(context: Context) : View(context) {
             for(suggestion in flickWords) {
                 val key=keys.firstOrNull { it.value.singleOrNull()==suggestion.key } ?: continue
                 val b=key.bounds
-                val text=Normalizer.normalize(flickText(suggestion.word),Normalizer.Form.NFC)
+                val text=Normalizer.normalize(flickText(suggestion),Normalizer.Form.NFC)
                 val size=min((if(graphite)12f else 13f)*unit*keyboardFontScale(),b.height()*.34f)
                 flickPaint.textSize=size
+                flickPaint.isFakeBoldText=suggestion.emphasized
                 val textWidth=flickPaint.measureText(text)
                 val maxTextWidth=right-left-4*unit
                 flickPaint.textSize=size*min(1f,maxTextWidth/max(1f,textWidth))
@@ -352,9 +367,9 @@ class IosKeyboardView(context: Context) : View(context) {
         if(showToolbar) {
             val o=preferences.options
             val tools=buildList {
-                add("TRANSLATE" to "Dịch văn bản")
-                add("CLIPBOARD" to "Bảng nhớ tạm")
-                if(o.voiceEnabled)add("VOICE" to "Nhập bằng giọng nói")
+                if(o.translationToolbar)add("TRANSLATE" to "Dịch văn bản")
+                if(o.clipboardEnabled)add("CLIPBOARD" to "Bảng nhớ tạm")
+                if(o.voiceEnabled && policy.compose)add("VOICE" to "Nhập bằng giọng nói")
             }
             val toolbarWidth=min(width.toFloat(),620*dp)
             val left=(width-toolbarWidth)/2
@@ -368,6 +383,7 @@ class IosKeyboardView(context: Context) : View(context) {
             offset += rowHeight
         }
         val layoutRows=KeyboardLayout.rows(mode,policy,preferences.language,preferences,showToolbar)
+        graphRowCount=layoutRows.size
         layoutRows.forEachIndexed { row, specs ->
             val keyHeight=if(row==layoutRows.lastIndex)rowHeight*lastRowScale else rowHeight
             val alphaRow=if(alphabetOffset>0)1 else 0
@@ -389,7 +405,7 @@ class IosKeyboardView(context: Context) : View(context) {
                 if((!showToolbar || sideTools) && !policy.password && !policy.numeric && preferences.options.languageKey)add("LANG" to "Đổi ngôn ngữ")
                 if(translationMode)add("CLOSE_TRANSLATION" to "ABC")
                 else {
-                    if(!showToolbar && policy.compose && !policy.noLearning)add("TRANSLATE" to "Dịch văn bản")
+                    if(!showToolbar && policy.compose && !policy.noLearning && preferences.options.translationToolbar)add("TRANSLATE" to "Dịch văn bản")
                     if(!showToolbar && !policy.noLearning && !policy.numeric && preferences.options.clipboardEnabled)add("CLIPBOARD" to "Bảng nhớ tạm")
                     if(hasHandwriting)add("HANDWRITING" to "Viết tay chữ Hán")
                     if(!showToolbar && policy.compose && !policy.noLearning && preferences.options.voiceEnabled)add("VOICE" to "Nhập bằng giọng nói")
@@ -443,7 +459,7 @@ class IosKeyboardView(context: Context) : View(context) {
         }
         val font=keyboardTypeface()
         if(drawnTypeface!==font){paint.typeface=font;drawnTypeface=font;lastTextSize=Float.NaN}
-        if(graphite && mode==LayoutMode.LETTERS && !searching)drawGraphiteSeparators(canvas)
+        if(graphite && mode!=LayoutMode.EMOJI && !searching)drawGraphiteSeparators(canvas)
         pressedKeys.fill(false)
         var cursor=false
         for(press in presses.values){if(press.index in keys.indices)pressedKeys[press.index]=true;if(press.cursor)cursor=true}
@@ -503,10 +519,11 @@ class IosKeyboardView(context: Context) : View(context) {
         else -> if(graphite)graphiteKeyTypeface else labelTypeface
     }
 
-    private fun flickText(word: String)=when {
-        capsLock -> word.uppercase(Locale.ROOT)
-        shifted -> word.replaceFirstChar { it.titlecase(Locale.ROOT) }
-        else -> word
+    private fun flickText(suggestion: FlickWord)=when {
+        suggestion.email!=null -> suggestion.word
+        capsLock -> suggestion.word.uppercase(Locale.ROOT)
+        shifted -> suggestion.word.replaceFirstChar { it.titlecase(Locale.ROOT) }
+        else -> suggestion.word
     }
 
     private fun drawFlickWords(canvas: Canvas) {
@@ -517,10 +534,14 @@ class IosKeyboardView(context: Context) : View(context) {
             if(label.suggestion==activeLabel?.suggestion || label.suggestion==launched?.label?.suggestion)continue
             val b=label.bounds
             drawOutlinedWord(canvas,label,label.x,label.y)
-            if(label.width>b.width()-4*unit) {
+            if(label.suggestion.alternatives.isNotEmpty() || label.width>b.width()-4*unit) {
                 paint.color=if(graphite) 0xff747477.toInt() else if(dark) 0xffb7d8f7.toInt() else 0xff315d81.toInt()
                 val y=label.y+label.size*.68f
-                canvas.drawRoundRect(b.centerX()-2*unit,y,b.centerX()+2*unit,y+1.5f*unit,unit,unit,paint)
+                val marks=if(label.suggestion.alternatives.isEmpty())1 else min(4,1+label.suggestion.alternatives.size)
+                repeat(marks) { index ->
+                    val center=b.centerX()+(index-(marks-1)/2f)*3.3f*unit
+                    canvas.drawCircle(center,y+unit,.75f*unit,paint)
+                }
             }
         }
         if(active!=null && activeLabel!=null) {
@@ -532,13 +553,17 @@ class IosKeyboardView(context: Context) : View(context) {
         if(launched!=null && progress<1f) {
             val lift=launched.y+launched.label.size
             val travel=1f-(1f-progress)*(1f-progress)
-            val alpha=1f-((progress-.32f)/.68f).coerceIn(0f,1f)
-            drawOutlinedWord(canvas,launched.label,launched.x,launched.y-lift*travel,launched.scale,alpha,reveal=1f)
+            val alpha=1f-((progress-.4f)/.6f).coerceIn(0f,1f)
+            val height=launched.label.size
+            val y=max(height*.62f,launched.y-lift*travel)
+            val scale=launched.scale*(1f+.08f*travel)
+            drawOutlinedWord(canvas,launched.label,flickX(launched.label,(launched.x-launched.label.x)/.28f,scale),
+                y,scale,alpha,reveal=1f)
         }
     }
 
     private fun flickY(label: FlickLabel,lift: Float) =
-        max(0f,label.y-(lift-touchSlop).coerceAtLeast(0f)*.9f)
+        max(label.size*.66f,label.y-(lift-touchSlop).coerceAtLeast(0f)*.9f)
 
     private fun flickProgress(lift: Float)=((lift-touchSlop)/(flickThreshold-touchSlop)).coerceIn(0f,1f)
     private fun flickScale(label: FlickLabel,lift: Float)=
@@ -546,16 +571,18 @@ class IosKeyboardView(context: Context) : View(context) {
 
     private fun flickX(label: FlickLabel,dx: Float,scale: Float): Float {
         val half=label.width*scale/2
-        return (label.x+dx*.28f).coerceIn(boardLeft+half,boardLeft+boardWidth-half)
+        val right=boardLeft+boardWidth-half
+        return (label.x+dx*.28f).coerceIn(min(boardLeft+half,right),right)
     }
 
     private fun drawOutlinedWord(canvas: Canvas,label: FlickLabel,x: Float,y: Float,scale: Float=1f,alpha: Float=1f,reveal: Float=0f) {
         val opacity=(alpha*255).roundToInt() shl 24
         val dim=if(graphite) 0xffa7a9af.toInt() else if(dark) 0xffa0b8ce.toInt() else 0xff506f8a.toInt()
         val bright=if(graphite) 0xfff3f4f6.toInt() else if(dark) 0xffe5f1ff.toInt() else 0xff153653.toInt()
-        val fill=ColorUtils.blendARGB(dim,bright,reveal)
+        val fill=ColorUtils.blendARGB(dim,bright,if(label.suggestion.emphasized)1f else reveal)
         val outline=if(graphite) backgroundColor else if(dark) 0xff101319.toInt() else 0xfff8fafc.toInt()
         flickPaint.textSize=label.size*scale
+        flickPaint.isFakeBoldText=label.suggestion.emphasized
         flickPaint.strokeWidth=2.35f*unit
         val baseline=y+label.baseline*scale
         flickPaint.style=Paint.Style.STROKE
@@ -583,7 +610,8 @@ class IosKeyboardView(context: Context) : View(context) {
         val speed=if(releaseTime-press.motionTime<=72)press.predictionVelocity else 0f
         flyingWord=start
         flight=ValueAnimator.ofFloat(0f,1f).apply {
-            duration=((start.y+label.size)/max(.38f*dp,speed*.58f)).roundToLong().coerceIn(115L,245L)
+            duration=((start.y+label.size)/max(.38f*dp,speed*.58f)).roundToLong()
+                .coerceIn(if(label.y<=topHeight+unit)180L else 115L,245L)
             interpolator=LinearInterpolator()
             addUpdateListener {
                 if(it.animatedFraction>=1f){flyingWord=null;flight=null}
@@ -593,13 +621,14 @@ class IosKeyboardView(context: Context) : View(context) {
         }
     }
 
+    private var graphRowCount=0
     private fun drawGraphiteSeparators(canvas: Canvas) {
         val left=boardLeft+7*unit
         val right=boardLeft+boardWidth-7*unit
         if(right<=left)return
         paint.style=Paint.Style.FILL
         val first=if(topHeight>0f)0 else 1
-        val last=if(alphabetOffset>0f)4 else 3
+        val last=graphRowCount-1
         val thickness=3.8f*unit
         val radius=1.15f*unit
         for(row in first..last) {
@@ -643,7 +672,16 @@ class IosKeyboardView(context: Context) : View(context) {
             rect.set(key.bounds)
             rect.inset(min(key.bounds.width()*.25f,max(dp,gap+extra)),
                 min(key.bounds.height()*.22f,if(graphite)max(3.3f*unit,verticalGap*.58f) else verticalGap))
-            if(graphite)drawGraphiteFace(canvas,pressed) else {
+            if(graphite) {
+                drawGraphiteFace(canvas,pressed)
+                if(key.value=="SHIFT" && shifted) {
+                    paint.color=if(capsLock)0xff2e5178.toInt() else 0xff26394f.toInt()
+                    canvas.drawRoundRect(rect,4f*unit,4f*unit,paint)
+                    paint.color=0xff91caff.toInt()
+                    canvas.drawRoundRect(rect.left+3f*unit,rect.bottom-3f*unit,rect.right-3f*unit,
+                        rect.bottom-1.5f*unit,unit,unit,paint)
+                }
+            } else {
                 paint.color=Color.argb(if(dark) 105 else 65,0,0,0)
                 val shadowOffset=max(1f,unit*.45f)
                 val radius=(if(ios26)8.5f else 5f)*unit
@@ -1137,7 +1175,7 @@ class IosKeyboardView(context: Context) : View(context) {
                 if(canOpenEmojiFromAt(key.value))addAction(AccessibilityNodeInfo.AccessibilityAction(
                     AccessibilityNodeInfo.ACTION_LONG_CLICK,"Mở emoji"))
                 flickLabels.firstOrNull { it.bounds===key.bounds }?.let {
-                    addAction(AccessibilityNodeInfo.AccessibilityAction(flickAccessibilityAction,"Nhập ${flickText(it.suggestion.word)}"))
+                    addAction(AccessibilityNodeInfo.AccessibilityAction(flickAccessibilityAction,"Nhập ${flickText(it.suggestion)}"))
                 }
                 addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_ACCESSIBILITY_FOCUS)
                 addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_CLEAR_ACCESSIBILITY_FOCUS)

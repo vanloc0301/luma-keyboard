@@ -18,6 +18,8 @@ import androidx.test.platform.app.InstrumentationRegistry
 import dev.luma.keyboard.debug.EditorFixtureActivity
 import dev.luma.keyboard.settings.LearningStore
 import dev.luma.keyboard.settings.SettingsStore
+import dev.luma.keyboard.translation.OnlineTranslationProvider
+import dev.luma.keyboard.translation.OnlineTranslationSettings
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -213,6 +215,8 @@ class ImeConnectedTest {
             val intent=Intent(context,EditorFixtureActivity::class.java).putExtra("initialText","abc")
             ActivityScenario.launch<EditorFixtureActivity>(intent).use { scenario ->
                 awaitIme(scenario)
+                waitForKey("Hoàn tác",enabled=false)
+                waitForKey("Làm lại",enabled=false)
                 waitForKey("Sao chép",enabled=false)
                 waitForKey("Dán",enabled=false)
                 scenario.onActivity { it.editor.setSelection(0,3) }
@@ -222,10 +226,13 @@ class ImeConnectedTest {
                 waitForKey("Sao chép",enabled=false)
                 assertTrue(waitForKey("Dán",enabled=true).performAction(AccessibilityNodeInfo.ACTION_CLICK))
                 assertEditorText(scenario,"abcabc")
-                assertTrue(waitForKey("Hoàn tác").performAction(AccessibilityNodeInfo.ACTION_CLICK))
+                waitForKey("Làm lại",enabled=false)
+                assertTrue(waitForKey("Hoàn tác",enabled=true).performAction(AccessibilityNodeInfo.ACTION_CLICK))
                 assertEditorText(scenario,"abc")
-                assertTrue(waitForKey("Làm lại").performAction(AccessibilityNodeInfo.ACTION_CLICK))
+                waitForKey("Hoàn tác",enabled=false)
+                assertTrue(waitForKey("Làm lại",enabled=true).performAction(AccessibilityNodeInfo.ACTION_CLICK))
                 assertEditorText(scenario,"abcabc")
+                waitForKey("Làm lại",enabled=false)
             }
         } finally {
             clipboard.clearPrimaryClip()
@@ -294,6 +301,200 @@ class ImeConnectedTest {
             runBlocking { store.save(before) }
         }
     }
+
+    @Test fun successfulFlickPredictsTheNextWordAndNarrowsItFromOneOrTwoLetters() {
+        val store=SettingsStore(context)
+        val before=runBlocking {store.preferences.first()}
+        runBlocking {store.save(before.copy(autoCap=false,options=before.options.copy(flickWords=true)))}
+        try {
+            val intent=Intent(context,EditorFixtureActivity::class.java)
+                .putExtra("initialText","hẹn ").putExtra("testLanguage","TELEX")
+            ActivityScenario.launch<EditorFixtureActivity>(intent).use { scenario->
+                awaitIme(scenario)
+                swipeUpFrom(waitForKey("g","Nhập gặp"))
+                assertEditorText(scenario,"hẹn gặp ")
+                waitForKey("l","Nhập lại")
+                waitForKey("n","Nhập nhau")
+                assertTrue(waitForKey("n").performAction(AccessibilityNodeInfo.ACTION_CLICK))
+                waitForKey("h","Nhập nhau")
+                assertTrue(waitForKey("h").performAction(AccessibilityNodeInfo.ACTION_CLICK))
+                swipeUpFrom(waitForKey("a","Nhập nhau"))
+                assertEditorText(scenario,"hẹn gặp nhau ")
+            }
+        } finally {
+            runBlocking {store.save(before)}
+        }
+    }
+    @Test fun consecutiveUpwardSwipesReplaceTheSameWordAndManualRetypeChangesThePrediction() {
+        assumeTrue("Uses the emulator's temporary learning store",Build.HARDWARE.contains("ranchu"))
+        val store=SettingsStore(context)
+        val learning=LearningStore(context)
+        val before=runBlocking {store.preferences.first()}
+        val original=runBlocking {learning.state.first()}
+        assumeTrue(original.memory.words.isEmpty() && original.memory.pairs.isEmpty())
+        runBlocking {
+            learning.setEnabled(true)
+            store.save(before.copy(autoCap=false,options=before.options.copy(flickWords=true,autoCorrection=false)))
+        }
+        try {
+            val intent=Intent(context,EditorFixtureActivity::class.java).putExtra("testLanguage","TELEX")
+            ActivityScenario.launch<EditorFixtureActivity>(intent).use { scenario ->
+                awaitIme(scenario)
+                val space="Dấu cách. Giữ để di chuyển con trỏ"
+                fun tap(label: String)=assertTrue(waitForKey(label).performAction(AccessibilityNodeInfo.ACTION_CLICK))
+                tap("x");tap("a")
+                swipeUpFrom(waitForKey("x","Nhập xã"))
+                assertEditorText(scenario,"xã ")
+                val next=waitForKey("x").actionList.first {it.label?.startsWith("Nhập ")==true}.label.toString()
+                val variant=next.removePrefix("Nhập ")
+                assertNotEquals("xã",variant)
+                swipeUpFrom(waitForKey("x",next))
+                assertEditorText(scenario,"$variant ")
+                repeat(3) {tap("Xóa")}
+                tap("x");tap("a");tap(space)
+                assertEditorText(scenario,"xa ")
+                runBlocking {withTimeout(5_000) { learning.state.first {state->state.memory.words.any {it.word=="xa"}} }}
+                tap("x");tap("a")
+                waitForKey("x","Nhập xa")
+                assertEditorText(scenario,"xa xa")
+            }
+        } finally {
+            runBlocking {
+                learning.clear()
+                if(!original.enabled)learning.setEnabled(false)
+                store.save(before)
+            }
+        }
+    }
+
+    @Test fun manualVietnameseTypingLearnsAPhraseAndFlicksFourWords() {
+        assumeTrue("Uses the emulator's temporary learning store",Build.HARDWARE.contains("ranchu"))
+        val store=SettingsStore(context)
+        val learning=LearningStore(context)
+        val before=runBlocking {store.preferences.first()}
+        val original=runBlocking {learning.state.first()}
+        assumeTrue(original.memory.words.isEmpty() && original.memory.pairs.isEmpty())
+        runBlocking {
+            learning.setEnabled(true)
+            store.save(before.copy(autoCap=false,options=before.options.copy(flickWords=true,autoCorrection=false)))
+        }
+        try {
+            val intent=Intent(context,EditorFixtureActivity::class.java).putExtra("testLanguage","TELEX")
+            repeat(2) {
+                ActivityScenario.launch<EditorFixtureActivity>(intent).use { scenario ->
+                    awaitIme(scenario)
+                    for(char in "truwa minhf ghes quans banhs cuoons ") {
+                        val label=if(char==' ')"Dấu cách. Giữ để di chuyển con trỏ" else char.toString()
+                        assertTrue(waitForKey(label).performAction(AccessibilityNodeInfo.ACTION_CLICK))
+                    }
+                    assertEditorText(scenario,"trưa mình ghé quán bánh cuốn ")
+                }
+            }
+            runBlocking {
+                val prefix=dev.luma.keyboard.engine.TypingMemory.contextKey(listOf("trưa","mình"))
+                val state=kotlinx.coroutines.withTimeoutOrNull(5_000) {learning.state.first {state->
+                    state.memory.pairs.any {it.previous=="bánh" && it.word=="cuốn" && it.count>=2} &&
+                        state.memory.transitions.any {it.context==prefix && it.word=="ghé" && it.count>=2}
+                }}
+                val words=setOf("trưa","mình","ghé","quán","bánh","cuốn")
+                assertNotNull("Counts for fixture: ${learning.state.first().memory.run {
+                    this.words.filter {it.word in words} to pairs.filter {it.word in words && it.previous in words}
+                }}",state)
+            }
+            val partial=Intent(intent).putExtra("initialText","trưa mình ")
+            ActivityScenario.launch<EditorFixtureActivity>(partial).use { scenario ->
+                awaitIme(scenario)
+                for(char in "gh")assertTrue(waitForKey(char.toString()).performAction(AccessibilityNodeInfo.ACTION_CLICK))
+                swipeUpFrom(waitForKey("e","Nhập ghé quán bánh cuốn"))
+                assertEditorText(scenario,"trưa mình ghé quán bánh cuốn ")
+            }
+        } finally {
+            runBlocking {
+                learning.clear()
+                if(!original.enabled)learning.setEnabled(false)
+                store.save(before)
+            }
+        }
+    }
+
+    @Test fun translationKeysRoundTripThroughKeystoreAndRequireOptIn() {
+        assumeTrue("Uses local test keys only on emulator",Build.HARDWARE.contains("ranchu"))
+        val settings=OnlineTranslationSettings(context)
+        val google=OnlineTranslationProvider.GOOGLE
+        val microsoft=OnlineTranslationProvider.MICROSOFT
+        val prior=settings.provider
+        assumeTrue(!settings.enabled && !settings.hasKey(google) && !settings.hasKey(microsoft))
+        try {
+            settings.saveKey(google,"test-v2-google","")
+            settings.saveKey(microsoft,"test-v3-azure","southeastasia")
+            assertNull(settings.credentials())
+            settings.enabled=true
+            settings.provider=google
+            assertEquals("test-v2-google",settings.credentials()?.key)
+            settings.provider=microsoft
+            assertEquals("test-v3-azure",settings.credentials()?.key)
+            assertEquals("southeastasia",settings.credentials()?.region)
+            settings.deleteKey(microsoft)
+            assertNull(settings.credentials())
+        } finally {
+            settings.enabled=false
+            settings.provider=prior
+            settings.deleteKey(google)
+            settings.deleteKey(microsoft)
+        }
+    }
+
+    @Test fun emailSuggestionsCompleteTheDomainAndRememberAnAddressTypedTwice() {
+        assumeTrue(Build.HARDWARE.contains("ranchu"))
+        val store=SettingsStore(context)
+        val learning=LearningStore(context)
+        val before=runBlocking {store.preferences.first()}
+        val original=runBlocking {learning.state.first()}
+        assumeTrue(original.memory.words.isEmpty() && original.emails.isEmpty())
+        runBlocking {
+            learning.setEnabled(true)
+            learning.setEmailEnabled(true)
+            store.save(before.copy(autoCap=false,options=before.options.copy(flickWords=true,atKeyInsteadOfEmoji=true)))
+        }
+        val address="locha9066@gmail.com"
+        try {
+            val intent=Intent(context,EditorFixtureActivity::class.java).putExtra("testLanguage","TELEX")
+            ActivityScenario.launch<EditorFixtureActivity>(Intent(intent).putExtra("initialText","locha9066@")).use { scenario->
+                awaitIme(scenario)
+                waitForKey("o","Nhập @outlook.com")
+                swipeUpFrom(waitForKey("g","Nhập @gmail.com"))
+                assertEditorText(scenario,address)
+            }
+            assertTrue(runBlocking {learning.state.first().emails.isEmpty()})
+            repeat(2) {
+                ActivityScenario.launch<EditorFixtureActivity>(intent).use { scenario->
+                    awaitIme(scenario)
+                    fun tap(label: String)=assertTrue(waitForKey(label).performAction(AccessibilityNodeInfo.ACTION_CLICK))
+                    "locha".forEach {tap(it.toString())}
+                    tap("?123")
+                    "9066".forEach {tap(it.toString())}
+                    tap("ABC")
+                    "@gmail.com".forEach {tap(it.toString())}
+                    assertEditorText(scenario,address)
+                    tap("Dấu cách. Giữ để di chuyển con trỏ")
+                }
+            }
+            runBlocking {withTimeout(5000) {learning.state.first {state->state.emails.any {it.address==address && it.count>=2}}}}
+            ActivityScenario.launch<EditorFixtureActivity>(Intent(intent).putExtra("initialText","loch")).use { scenario->
+                awaitIme(scenario)
+                swipeUpFrom(waitForKey("a","Nhập $address"))
+                assertEditorText(scenario,address)
+            }
+        } finally {
+            runBlocking {
+                learning.clear()
+                if(!original.emailEnabled)learning.setEmailEnabled(false)
+                if(!original.enabled)learning.setEnabled(false)
+                store.save(before)
+            }
+        }
+    }
+
     @Test fun selectedSystemImeComposesTelexInNativeEditor() {
         val current=Settings.Secure.getString(context.contentResolver,Settings.Secure.DEFAULT_INPUT_METHOD)
         assertTrue("Chọn Luma và Telex trước khi chạy",current?.startsWith("${context.packageName}/")==true)
