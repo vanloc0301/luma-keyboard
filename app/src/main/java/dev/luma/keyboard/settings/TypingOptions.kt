@@ -33,5 +33,9 @@ data class TypingOptions(
     val clipboardScreenshots: Boolean=false,
     val voiceEnabled: Boolean=true,
     val smartTouch: Boolean=true,
-    val flickWords: Boolean=false
+    val flickWords: Boolean=true,
+    val topToolbar: Boolean=true,
+    val symbolHints: Boolean=false,
+    val atKeyInsteadOfEmoji: Boolean=false,
+    val swipeToDismiss: Boolean=true
 )

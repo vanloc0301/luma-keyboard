@@ -93,8 +93,26 @@ Tiến độ mới nhất:0.5.1/code14 release đã cài Redmi;120unit/build/lin
 
 ### Nhánh tùy biến `feature/flick-predictions`
 
-- [x] Gợi ý trên phím chữ và vuốt lên để chèn từ tiếng Việt kèm dấu cách. Hỗ trợ Telex/VNI, công tắc riêng mặc định tắt, dự đoán ngoại tuyến theo từ đứng trước, ưu tiên tần suất cá nhân khi người dùng bật học.
+- [x] Gợi ý trên phím chữ và vuốt lên để chèn từ kèm dấu cách. Hỗ trợ Telex/VNI và English. Vuốt lên mặc định bật.
 - [x] Kiểm thử gõ thường, vuốt xuống ký hiệu, từ gợi ý đổi trong lúc vuốt và trường riêng tư. Kiểm thử trên Android Emulator với thao tác vuốt vào trình soạn thảo Android, cả sau dấu cách lẫn khi đang gõ tiền tố.
+- [x] Toolbar tùy chọn, phím `@` và `.` giữ để nhập phẩy, hai lớp ký hiệu giữ/vuốt xuống. JVM kiểm tra thứ tự, vùng chạm, ký hiệu và trường riêng tư. Android Emulator kiểm tra trạng thái Copy/Paste, Undo/Redo và nhập `@5#,` bằng cử chỉ trong EditText.
+- [x] Dùng tối đa hai từ trước để xếp hạng gợi ý tiếng Việt và học từ các lần chọn gợi ý khi người dùng bật học cục bộ. Android Emulator xác nhận lưu cặp từ từ chuỗi chọn liên tiếp. JVM kiểm tra chuyển ngữ cảnh, dấu và ranh giới câu.
+- [x] Thêm gợi ý cụm từ ngoại tuyến dựa vào tối đa ba từ và tiền tố đang gõ, có phục hồi cụm theo cặp từ cá nhân lặp lại. JVM kiểm tra tiếng Việt, tiếng Anh, ngữ cảnh trùng, khớp dấu và độ tin cậy của cặp từ. Android Emulator xác nhận vuốt chèn cụm Việt/Anh và giữ nguyên phần đầu câu.
+- [x] Toolbar nét mảnh với Voice ngoài cùng bên phải, giữ đổi ngôn ngữ qua phím cách. Emoji mặc định ở hàng dưới, có thể thay bằng `@`. Ô email dùng `@` tự động.
+- [x] Tách bộ vuốt lên iBBKey khỏi bộ đề xuất của Luma và bỏ công tắc **Đề xuất từ** khỏi cài đặt. Hiện đầy đủ cụm trước khi vuốt, bỏ Emoji trùng trên toolbar, đổi icon Dán và Lịch sử clipboard. JVM kiểm tra tránh chồng nhãn ở bố cục hẹp. Android Emulator kiểm tra gợi ý và chèn cụm từ Việt/Anh với cờ đề xuất gốc tắt.
+- [x] Bỏ dải gợi ý từ khi gõ thường và công tắc tương ứng. Bật thanh công cụ mặc định, đặt Hoàn tác, Làm lại, Sao chép, Dán theo thứ tự từ trái sang phải và vẽ lại icon. Giữ hàng chuyển đổi chữ Trung/Nhật. Đã kiểm tra bố cục trên JVM và ảnh Android Emulator.
+- [x] Bật mặc định thao tác vuốt đóng từ phần đầu bàn phím. JVM kiểm tra vuốt chéo, bắt đầu từ phím chữ, tắt tùy chọn và tay nắm khi ẩn thanh công cụ. Android Emulator xác nhận kéo từ Hoàn tác đóng bàn phím mà không thay đổi văn bản.
+- [x] Bật học từ cục bộ theo mặc định khi chưa có lựa chọn. Dùng tần suất từ và cặp từ để xếp hạng tự sửa lỗi gõ tiếng Việt, giữ từ hợp lệ hoặc đã quen dùng. JVM kiểm tra lỗi đảo phím và ca mơ hồ, Android Emulator kiểm tra sửa theo ngữ cảnh đã học rồi hoàn nguyên bằng Xóa.
+- [x] Vẽ nhãn vuốt có viền tương phản, chuyển động liên tục từ hàng phím theo ngón tay và đi tiếp sau khi nhả. Thêm chủ đề Graphite với đường gờ giữa các hàng. JVM kiểm tra vị trí phím và chọn gợi ý trên chủ đề mới, Android Emulator kiểm tra chủ đề trong Cài đặt và vuốt cụm Việt/Anh.
+- [x] Điều chỉnh Graphite theo ảnh đối chiếu mới với nền gần đen phẳng, vạch ngang mờ, chữ phím in hoa và nhãn gợi ý xám. JVM kiểm tra mặt phím phẳng, phản hồi nhấn và chọn gợi ý. Đã xác nhận ảnh chụp từ trình soạn thảo trên Android Emulator.
+- [x] Thêm dải phân hàng ánh kim cho Graphite, biểu tượng Dấu cách, Enter, Xóa, Emoji và nhãn `?123` cho phím chuyển khỏi bảng chữ. Gợi ý làm sáng phần đã nhập và sáng dần toàn chữ khi vuốt. JVM kiểm tra bằng ảnh raster và Android Emulator xác nhận gõ `th` rồi vuốt chèn `there`.
+- [x] Thêm mặt phím xám than có viền riêng cho Graphite và vẽ nét dài hơn cho Dấu cách, Enter. Kiểm tra chiều dài icon, độ tách biệt giữa phím, phản hồi nhấn và vùng chạm trên JVM. Đã xem ảnh chụp từ IME Android Emulator.
+- [x] Tạo cạnh vát và chân phím cho Graphite, thu các hàng phím và thu thêm hàng đáy. Kiểm tra vùng chạm Dấu cách, Enter và vuốt gợi ý trên JVM, xem ảnh bàn phím và chạy bộ IME trên Android Emulator.
+- [x] Hạ màu mặt phím Graphite xuống gần đen và giữ ánh sáng nhẹ trên cạnh vát. Đã kiểm tra phản hồi nhấn trên JVM và đối chiếu ảnh Android Emulator.
+- [x] Vẽ lại Shift, Dấu cách, Enter và Xóa cho Graphite. Thu khe phím, làm viền tối và cân chiều cao hàng chữ, hàng đáy, thanh công cụ. JVM kiểm tra hình icon, vùng chạm, và Android Emulator kiểm tra IME cùng ảnh giao diện.
+- [x] Tô trắng thân Xóa và mặt cười, chỉnh nét Enter và Dấu cách theo ảnh cận cảnh. Kiểm tra vùng tô và tỉ lệ icon trên JVM, đối chiếu ảnh Android Emulator.
+- [x] Tăng chiều cao icon Xóa và Viết hoa trong Graphite. Kiểm tra tỉ lệ và phần tô bằng ảnh raster trên JVM, đối chiếu ảnh Android Emulator.
+- [x] Ưu tiên cụm hai từ khi ngữ cảnh có nhiều lựa chọn. Cho phép cụm 3–5 từ với ngữ cảnh đã biên soạn hoặc chuỗi cá nhân lặp lại đủ mạnh. JVM kiểm tra cụm Việt/Anh, vị trí vuốt khi từ đầu đã hoàn chỉnh và điều kiện mở rộng chuỗi học.
 - [ ] Đo hiệu ứng trên điện thoại thật và so sánh độ chính xác với Laban Key trên cùng bộ câu chưa dùng để biên soạn dữ liệu.
 
 ## Tùy chỉnh kích thước — user yêu cầu làm kỹ sau bộ gõ/gợi ý
@@ -108,6 +126,7 @@ User đã chê bố cục0.5.0 cồng kềnh:0.5.1 thay thành toolbar40dp+sourc
 - [x] Panel dịch với ô nguồn riêng, xem bản dịch/chèn/ABC, dùng bộ gõ Luma và không nhập query nguồn vào editor ngoài; giữ focus/generation khi đổi app/field/ngôn ngữ, bỏ qua trường nhạy cảm, dọc/ngang/theme/insets tốt. Việt↔Anh model download explicit/swap/Insert/offline đã chạy Redmi0.5.0;0.5.1 compact2hàng+preview28dp/clear/Chèn/native nguồn không vào host, dọc-ngang/sáng-tối đã kiểm.120tests/build/lint0lỗi17cảnhbáo đạt. Không lưu draft khi app tạo ô nhập mới lúc xoay; các cặp ngoàiVI/EN chưa nghiệm thu máy.
 
 - [x] Theo yêu cầu mới: nhãn phím cách theo ngôn ngữ (Việt/Anh/Trung/Nhật/Nga và toàn catalog), giữ tìm emoji riêng, 120tests/build/lint và native Việt/Anh trong bảng dịch đã đạt; mapping toàncatalog được unit kiểm tra. Không đổi Enter/space behavior.
+- [x] Bản xem trước dịch tự cập nhật, hai dòng khi dựng dọc, giữ bản nháp khi chèn thất bại và đảo nhanh nguồn/đích. JVM kiểm tra nhập trong khi đang kiểm tra model, đổi chiều và kết quả cũ. Android Emulator xác nhận ML Kit thực tế Việt↔Anh, dịch offline và chèn vào trình soạn thảo ngoài bàn phím.
 
 ## Cập nhật theo yêu cầu sau0.5.1
 - [x] Cài cùng APK0.5.1 release lên OPPO bằng install-r; xác minh version/chữ ký/SHA và giữ dữ liệu, không dùng debug/uninstall/UTP hoặc đụng SMS. Đã cài thành công, version14/0.5.1/non-debug/SHA APK khớp, firstInstallTime giữ nguyên, Luma mặc định và Settings mở được; không nghiệm thu lại toàn bộ tính năng/SMS trên OPPO.

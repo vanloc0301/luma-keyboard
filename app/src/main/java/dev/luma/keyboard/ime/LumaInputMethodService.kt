@@ -1,5 +1,6 @@
 package dev.luma.keyboard.ime
 
+import android.content.ClipboardManager
 import android.content.Intent
 import android.graphics.Color
 import android.inputmethodservice.InputMethodService
@@ -8,6 +9,7 @@ import android.os.*
 import android.view.KeyEvent
 import android.view.View
 import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputMethodManager
 import android.widget.FrameLayout
 import android.widget.Toast
@@ -65,28 +67,32 @@ class LumaInputMethodService : InputMethodService() {
     private var wordsTag: String?=null
     private var lexicon=emptyList<LexiconWord>()
     private var appliedDark: Boolean?=null
+    private var appliedSurface: Int?=null
     private var personalWords=emptyList<PersonalWord>()
     private var adviceRaw=""
     private var advice=WordAdvice(emptyList())
     private var adviceJob: Job?=null
     private var flickWords=emptyList<FlickWord>()
+    private var flickRaw=""
+    private var flickContext=emptyList<String>()
     private var selectionCollapsed=true
-    private val vietnameseNextWords by lazy(LazyThreadSafetyMode.NONE) {
-        assets.open("glide/vi-next.tsv").bufferedReader().useLines { lines ->
+    private var hasSelection=false
+    private var clipboardHasContent=false
+    // The fork predictor is worker-confined. Legacy spelling and correction keep their own advisor.
+    private val flickEngines=mutableMapOf<String,FlickPredictionEngine>()
+    private fun readPredictionTable(name: String): Map<String,List<String>> =
+        assets.open("glide/$name.tsv").bufferedReader().useLines { lines ->
             lines.filter { it.isNotBlank() && !it.startsWith('#') }.associate { line ->
                 val words=line.split('\t')
                 words.first() to words.drop(1)
             }
         }
-    }
     private lateinit var clipboardHistory: ClipboardHistory
     private lateinit var clipboardMonitor: ClipboardMonitor
     private var clipPanel: ClipboardPanel?=null
     private var clipShowing=false
     private var clips=emptyList<ClipEntry>()
     @Volatile private var captureAllowed=false
-    private data class ClipChoice(val token: String,val label: String,val entry: ClipEntry,val value: String?=null)
-    private var clipChoices=emptyList<ClipChoice>()
     private var voice: VoiceController?=null
     private var translator: dev.luma.keyboard.translation.KeyboardTranslator?=null
     private var translationContainer: android.widget.LinearLayout?=null
@@ -113,7 +119,9 @@ class LumaInputMethodService : InputMethodService() {
             learning=state;requestAdvice()
         }}
         clipboardHistory=ClipboardHistory(this)
-        clipboardMonitor=ClipboardMonitor(this,clipboardHistory){captureAllowed && preferences.options.clipboardEnabled && !session.policy.noLearning}
+        clipboardMonitor=ClipboardMonitor(this,clipboardHistory,::refreshPasteAvailability){
+            captureAllowed && preferences.options.clipboardEnabled && !session.policy.noLearning
+        }
         scope.launch { clipboardHistory.entries.collect { clips=it;clipPanel?.show(it);if(!clipShowing)requestAdvice() } }
         scope.launch { while(isActive) { delay(60000);withContext(Dispatchers.IO){clipboardHistory.prune()} } }
         scope.launch { PersonalDictionary(this@LumaInputMethodService).entries.collect { personalWords=it } }
@@ -122,7 +130,8 @@ class LumaInputMethodService : InputMethodService() {
             if(changed) { learningContext.reset();session.finish();clearConversion();showLetters();session.language=p.language;generation++ }
             val inkChanged=p.handwritingTag!=preferences.handwritingTag
             preferences=p;session.autoCap=p.autoCap && !p.language.kana && p.language!=InputLanguage.CHINESE_PINYIN;session.doubleSpace=p.doubleSpace;session.autoSpacePunctuation=p.options.autoSpacePunctuation;session.deleteOfferedWord=p.options.deleteGlideWord;session.composeWords=p.language.glideTag!=null
-            clipboardMonitor.update(p.options.clipboardEnabled,p.options.clipboardScreenshots)
+            clipboardMonitor.update(p.options.clipboardEnabled,p.options.clipboardScreenshots,p.options.topToolbar)
+            refreshPasteAvailability()
             if(!p.options.voiceEnabled && voice?.showing==true)showLetters()
             if(!p.options.clipboardEnabled && clipShowing)showLetters()
             if(!p.options.capsLock && session.capsLock)session.shift(false)
@@ -145,10 +154,11 @@ class LumaInputMethodService : InputMethodService() {
             imeWindow.attributes=params
             if(Build.VERSION.SDK_INT>=30)imeWindow.setDecorFitsSystemWindows(false)
         }
-        val root=ImeInsetFrame(this);rootView=root;appliedDark=null
+        val root=ImeInsetFrame(this);rootView=root;appliedDark=null;appliedSurface=null
         val keys=IosKeyboardView(this);keyboard=keys
         keys.repository=emojiRepository;keys.onKey=::handleKey;keys.onFeedback=::feedback;keys.onGlide=::handleGlide
         keys.onFlickWord=::acceptFlickWord
+        keys.onDismissRequested={ if(preferences.options.swipeToDismiss && isInputViewShown)requestHideSelf(0) }
         root.addView(keys,FrameLayout.LayoutParams(-1,-2))
         val ink=HandwritingPanel(this);inkPanel=ink;ink.visibility=View.GONE
         ink.onAction=::handleInkAction;ink.onInk=::handleInk
@@ -181,21 +191,24 @@ class LumaInputMethodService : InputMethodService() {
         session.reset(EditorPolicy(attribute?.inputType ?: 0,attribute?.imeOptions ?: 0))
         learningContext.reset();learningCursor=attribute?.initialSelEnd ?: -1
         selectionCollapsed=attribute?.initialSelStart==attribute?.initialSelEnd
+        hasSelection=(attribute?.initialSelStart ?: -1)>=0 && (attribute?.initialSelEnd ?: -1)>=0 && !selectionCollapsed
+        clipboardHasContent=false
         session.autoCap=preferences.autoCap && !preferences.language.kana && preferences.language!=InputLanguage.CHINESE_PINYIN;session.doubleSpace=preferences.doubleSpace
         if(session.language!=preferences.language) session.language=preferences.language
         adviceRaw="";advice=WordAdvice(emptyList());lastShiftAt=0;keyboard?.resetTouchState();updateUi()
     }
     override fun onStartInputView(info: EditorInfo?,restarting: Boolean) {
-        super.onStartInputView(info,restarting);session.refreshCaps();updateUi();requestAdvice()
+        super.onStartInputView(info,restarting);refreshPasteAvailability();session.refreshCaps();updateUi();requestAdvice()
     }
     override fun onFinishInput() { learningContext.reset();voice?.close();generation++;inkRequest++;session.finish();clearConversion();keyboard?.resetTouchState();super.onFinishInput() }
     override fun onFinishInputView(finishingInput: Boolean) { learningContext.reset();captureAllowed=false;showLetters();inkRequest++;session.finish();clearConversion();keyboard?.resetTouchState();super.onFinishInputView(finishingInput) }
-    override fun onWindowShown() { super.onWindowShown();updateUi();if(preferences.options.flickWords)requestAdvice() }
+    override fun onWindowShown() { super.onWindowShown();refreshPasteAvailability();updateUi();requestAdvice() }
     override fun onWindowHidden() { captureAllowed=false;clearFlickWords();showLetters();super.onWindowHidden() }
     override fun onEvaluateFullscreenMode() = false
     override fun onUpdateSelection(oldSelStart: Int,oldSelEnd: Int,newSelStart: Int,newSelEnd: Int,candidatesStart: Int,candidatesEnd: Int) {
         super.onUpdateSelection(oldSelStart,oldSelEnd,newSelStart,newSelEnd,candidatesStart,candidatesEnd)
         selectionCollapsed=newSelStart==newSelEnd
+        hasSelection=newSelStart>=0 && newSelEnd>=0 && !selectionCollapsed
         val externalMove=!selectionCollapsed || newSelEnd!=learningCursor && (newSelStart!=oldSelStart || newSelEnd!=oldSelEnd)
         if(newSelStart!=newSelEnd || newSelEnd!=learningCursor)learningContext.reset()
         learningCursor=newSelEnd
@@ -205,7 +218,7 @@ class LumaInputMethodService : InputMethodService() {
             session.refreshCaps()
         }
         updateUi()
-        if(externalMove && preferences.options.flickWords) {
+        if(externalMove && preferences.language.supportsFlickWords) {
             clearFlickWords()
             requestAdvice()
         }
@@ -224,13 +237,16 @@ class LumaInputMethodService : InputMethodService() {
     }
     private fun processKey(key: String) {
         if(key!="SHIFT")clearFlickWords()
-        if(key !in listOf("SPACE","SHIFT") && !(key.length==1 && key[0].isLetter()) && !key.startsWith("CANDIDATE:"))learningContext.reset()
+        val letter=key.singleOrNull()?.isLetter()==true
+        val vniMark=preferences.language==InputLanguage.VNI && key.length==1 && key[0] in '0'..'9' && session.compositionText.isNotEmpty()
+        if(key !in listOf("SPACE","SHIFT","RETURN") && !letter && !vniMark && !key.startsWith("CANDIDATE:"))learningContext.reset()
         if(selectingPinyin) { if(queuedKeys.size<128)queuedKeys.addLast(key);return }
         val now=SystemClock.uptimeMillis()
         if(key=="TRANSLATE"){openTranslation();return}
+        if(key.startsWith("EDIT_")){editCurrentField(key);return}
         if(key.startsWith("CANDIDATE:")) {
             val parts=key.split(':',limit=3);val index=parts.getOrNull(1)?.toIntOrNull() ?: return
-            val expected=if(candidateKind=="clipboard")clipChoices.getOrNull(index)?.token else candidates.getOrNull(index)
+            val expected=candidates.getOrNull(index)
             if(parts.getOrNull(2)==expected)selectCandidate(index)
             return
         }
@@ -257,7 +273,16 @@ class LumaInputMethodService : InputMethodService() {
             key=="SHIFT" -> { session.shift(preferences.options.capsLock && lastShiftAt>0 && now-lastShiftAt<300);lastShiftAt=if(session.capsLock) 0 else now }
             key=="DELETE" -> session.delete()
             key=="SPACE" -> if(!acceptBoundary(now))return
-            key=="RETURN" -> session.enter()
+            key=="RETURN" -> {
+                enqueueLearning(learningContext.confirmPending())
+                val word=session.compositionText
+                session.enter()
+                if(word.isNotEmpty()) {
+                    learningContext.boundary(word)
+                    enqueueLearning(learningContext.confirmPending())
+                }
+                learningContext.reset()
+            }
             key=="LANG" -> {
                 val language=EnabledLanguages.next(session.language,preferences.enabledLanguages)
                 session.language=language;preferences=preferences.copy(language=language)
@@ -275,14 +300,11 @@ class LumaInputMethodService : InputMethodService() {
             key.startsWith("LITERAL:") -> session.insertLiteral(key.substringAfter(':'))
             else -> {
                 val before=session.compositionText.length
-                val confirmed=if(before==0 && key.length==1 && key[0].isLetter())learningContext.nextTypedWord() else null
+                val confirmed=if(before==0 && letter)learningContext.confirmPending() else null
                 session.type(key,now)
-                if(key.length==1 && key[0].isLetter() && session.compositionText.isNotEmpty()) {
+                if((letter || vniMark) && session.compositionText.isNotEmpty()) {
                     if(learningCursor>=0)learningCursor+=session.compositionText.length-before
-                    if(confirmed!=null && TypingMemory.allowed(learning.enabled,session.policy,preferences.language)) {
-                        val epoch=learning.epoch;val tag=preferences.language.glideTag!!
-                        learningEvents.trySend(LearningEvent(tag,confirmed.first,confirmed.second,epoch))
-                    }
+                    enqueueLearning(confirmed)
                 }
             }
         }
@@ -290,19 +312,61 @@ class LumaInputMethodService : InputMethodService() {
         updateUi()
         if(key!="SHIFT" && key!="PICKER" && key!="SETTINGS"){requestTouchPriors();requestAdvice()}
     }
+    private fun toolbarEditorAllowed()=preferences.options.topToolbar && session.policy.compose &&
+        !session.policy.noLearning && translator==null && isInputViewShown && currentInputConnection!=null
+
+    private fun refreshPasteAvailability() {
+        val enabled=toolbarEditorAllowed()
+        clipboardHasContent=enabled && runCatching { getSystemService(ClipboardManager::class.java).hasPrimaryClip() }.getOrDefault(false)
+        keyboard?.setEditingState(enabled,hasSelection,clipboardHasContent)
+    }
+
+    private fun editCurrentField(key: String) {
+        if(!toolbarEditorAllowed())return
+        val action=when(key) {
+            "EDIT_COPY" -> if(hasSelection)android.R.id.copy else return
+            "EDIT_PASTE" -> {
+                refreshPasteAvailability()
+                if(clipboardHasContent)android.R.id.paste else return
+            }
+            "EDIT_UNDO" -> android.R.id.undo
+            "EDIT_REDO" -> android.R.id.redo
+            else -> return
+        }
+        if(action!=android.R.id.copy) {
+            session.selectionChanged()
+            clearConversion()
+        }
+        editorPort.editAction(action)
+        if(action!=android.R.id.copy)updateUi()
+    }
     private fun matchingPersonal()=personalWords.filter { it.language=="*" || it.language==(preferences.language.glideTag ?: preferences.language.tag.substringBefore('-')) }
+    private fun canAutoCorrect(raw: String)=preferences.options.autoCorrection && session.policy.smartTyping &&
+        !session.policy.noLearning && preferences.language.glideTag!=null &&
+        raw.length >= if(preferences.language.vietnamese)3 else 4
+
     private fun acceptBoundary(now: Long): Boolean {
         val original=session.compositionText
         val shortcut=if(session.policy.smartTyping && original.isNotEmpty())matchingPersonal().firstOrNull { it.shortcut.isNotBlank() && it.shortcut.equals(original,true) }?.word else null
-        val correct=preferences.options.autoCorrection && session.policy.smartTyping && original.length>=4 && preferences.language.glideTag!=null
+        val correct=canAutoCorrect(original)
         if(shortcut==null && correct && adviceRaw!=original) {
             val token=conversionRequest;val field=generation;val language=preferences.language;val personal=matchingPersonal();val blocked=preferences.options.blockOffensive
+            val memory=activeMemory(language);val epoch=learning.epoch
+            val connection=if(language.vietnamese && canReadPredictionContext())currentInputConnection else null
             selectingPinyin=true;adviceJob?.cancel()
             scope.launch {
-                val result=withContext(worker) { try { val jobContext=currentCoroutineContext();loadWords(language);wordAdvisor?.advise(original,personal,blocked){jobContext.ensureActive()} ?: WordAdvice(emptyList()) }catch(cancel: CancellationException){throw cancel}catch(_: Exception){WordAdvice(emptyList())} }
+                val replacement=try {
+                    val prior=readPredictionPrior(connection,original).orEmpty()
+                    withContext(worker) {
+                        loadWords(language)
+                        val context=currentCoroutineContext()
+                        correctWord(original,language,prior,personal,memory,blocked) { context.ensureActive() }
+                    }
+                } catch(cancel: CancellationException) { throw cancel } catch(_: Exception) { null }
                 if(token!=conversionRequest || field!=generation || original!=session.compositionText)return@launch
                 val follow=queuedKeys.toList();queuedKeys.clear();selectingPinyin=false
-                commitBoundary(original,result.correction,now);updateUi();requestAdvice();follow.forEach(::handleKey)
+                commitBoundary(original,replacement.takeIf { epoch==learning.epoch && canAutoCorrect(original) },now)
+                updateUi();requestAdvice();follow.forEach(::handleKey)
             }
             return false
         }
@@ -320,17 +384,43 @@ class LumaInputMethodService : InputMethodService() {
         if(learningCursor>=0)learningCursor+=word.length+1-originalLength
         if(TypingMemory.allowed(learning.enabled,session.policy,preferences.language))learningContext.boundary(word)else learningContext.reset()
     }
+    private fun enqueueLearning(confirmed: Pair<String,String?>?) {
+        if(confirmed==null || !TypingMemory.allowed(learning.enabled,session.policy,preferences.language))return
+        learningEvents.trySend(LearningEvent(preferences.language.glideTag!!,confirmed.first,confirmed.second,learning.epoch))
+    }
     private fun requestAdvice() {
         val tick=ImePerformance.beginKey()
         try { scheduleAdvice() } finally { ImePerformance.endSection(2,tick) }
     }
-    private fun canFlickWords() =
-        preferences.language.vietnamese && preferences.options.flickWords && preferences.options.suggestWords &&
+    private fun canReadPredictionContext() =
+        preferences.language.supportsFlickWords &&
             session.policy.smartTyping && !session.policy.noLearning && selectionCollapsed && isInputViewShown
+    private fun canFlickWords() = preferences.options.flickWords && canReadPredictionContext()
+    private fun activeMemory(language: InputLanguage)=if(TypingMemory.allowed(learning.enabled,session.policy,language))
+        learning.memory else TypingMemory()
+
+    // The editor may be in another process. Keep its round trip off the rendering thread.
+    private suspend fun readPredictionPrior(connection: InputConnection?,raw: String): List<String>? {
+        if(connection==null)return null
+        return withContext(Dispatchers.IO) {
+            connection.getTextBeforeCursor(96+raw.length,0)?.toString()?.takeIf { it.endsWith(raw) }?.dropLast(raw.length)
+                ?.takeIf { it.isEmpty() || it.last().isWhitespace() }?.let(PredictionContext::priorWords)
+        }
+    }
+
+    private fun flickEngine(tag: String)=flickEngines.getOrPut(tag) {
+        FlickPredictionEngine(lexicon,readPredictionTable("$tag-next"),PhrasePredictions(readPredictionTable("$tag-phrases")))
+    }
+
+    private fun correctWord(raw: String,language: InputLanguage,prior: List<String>,personal: List<PersonalWord>,
+        memory: TypingMemory,blocked: Boolean,checkActive: ()->Unit): String? =
+        if(language.vietnamese)flickEngine("vi").correctVietnamese(raw,prior,personal,memory,blocked)
+        else wordAdvisor?.advise(raw,personal,blocked,checkActive)?.correction
 
     private fun clearFlickWords() {
         if(flickWords.isEmpty())return
         flickWords=emptyList()
+        flickContext=emptyList()
         keyboard?.setFlickWords(emptyList())
     }
 
@@ -340,47 +430,43 @@ class LumaInputMethodService : InputMethodService() {
         if(!flickEnabled)clearFlickWords()
         if(translator!=null || selectingPinyin || voice?.showing==true || inkShowing || clipShowing)return
         val o=preferences.options
-        if(!session.policy.smartTyping || candidateKind=="glide")return
+        if(!session.policy.smartTyping)return
+        if(candidateKind=="glide") { refreshGlideFlicks();return }
         val raw=session.compositionText
-        val recent=if(raw.isEmpty() && !session.policy.noLearning && o.clipboardEnabled && o.clipboardSuggestions)
-            clips.maxByOrNull { it.created } else null
-        if(recent!=null) {
-            clipChoices=buildList {
-                add(ClipChoice(recent.id+"-full",if(recent.image)"Dán ảnh"else"Dán: "+recent.text.replace('\n',' ').take(16),recent,if(recent.image)null else recent.text))
-                if(o.clipboardEntities && !recent.image)ClipboardEntities.extract(recent.text).take(2).forEachIndexed { i,value -> add(ClipChoice(recent.id+"-$i",value.take(20),recent,value)) }
-            }
-            candidates=clipChoices.map { it.label };candidateKind="clipboard";keyboard?.setCandidates(candidates,ids=clipChoices.map { it.token })
-            if(!flickEnabled)return
-        }
         if(preferences.language.glideTag==null)return
         val language=preferences.language;val field=generation;val token=++conversionRequest
-        if(!o.suggestWords && !o.autoCorrection && !o.checkSpelling) { if(candidateKind=="typing") { candidates=emptyList();keyboard?.setCandidates(emptyList()) };return }
+        val correct=canAutoCorrect(raw)
+        if(!flickEnabled && !correct && !o.checkSpelling)return
         val personal=matchingPersonal()
-        val memory=if(TypingMemory.allowed(learning.enabled,session.policy,language))learning.memory else TypingMemory()
+        val memory=activeMemory(language)
         val previous=learningContext.previous;val epoch=learning.epoch
         adviceJob=scope.launch {
-            if(raw.isNotEmpty())delay(24)
-            // Get context after the typing debounce, outside the key event and editor batch.
-            val before=if(flickEnabled)editorPort.beforeCursor(48+raw.length) else ""
-            val prefix=before.takeIf { it.endsWith(raw) }?.dropLast(raw.length)
-            val atBoundary=prefix!=null && (prefix.isEmpty() || prefix.last().isWhitespace())
-            val prior=prefix?.trimEnd { it==' ' || it=='\t' }?.takeLastWhile(Char::isLetter)
-                ?.lowercase(Locale.ROOT)?.takeIf(String::isNotEmpty)
-            val result=withContext(worker) {
+            if(raw.isNotEmpty())delay(24) else if(flickEnabled)yield()
+            val needsPrior=flickEnabled || correct && language.vietnamese
+            val connection=if(needsPrior && field==generation && token==conversionRequest && canReadPredictionContext())currentInputConnection else null
+            val prior=readPredictionPrior(connection,raw)
+            val (result,predictions)=withContext(worker) {
                 val jobContext=currentCoroutineContext()
                 loadWords(language)
-                val next=if(flickEnabled && atBoundary)vietnameseNextWords[prior ?: "^"].orEmpty() else null
-                contextualAdvisor?.advise(raw,personal,memory,language.glideTag!!,prior ?: previous,o.blockOffensive,next) {
+                val tag=language.glideTag!!
+                val spelling=if(o.checkSpelling && raw.isNotEmpty())
+                    contextualAdvisor?.advise(raw,personal,memory,tag,previous,o.blockOffensive) { jobContext.ensureActive() }
+                else null
+                val replacement=if(correct)correctWord(raw,language,prior.orEmpty(),personal,memory,o.blockOffensive) {
                     jobContext.ensureActive()
-                } ?: WordAdvice(emptyList())
+                } else null
+                jobContext.ensureActive()
+                val flick=if(flickEnabled && (prior!=null || raw.isNotEmpty())) {
+                    flickEngine(tag).predict(raw,prior.orEmpty(),personal,memory,tag,o.blockOffensive)
+                } else emptyList()
+                (spelling ?: WordAdvice(emptyList())).copy(correction=replacement) to flick
             }
             if(field!=generation || token!=conversionRequest || epoch!=learning.epoch || session.compositionText!=raw || !session.policy.smartTyping)return@launch
-            adviceRaw=raw;advice=result
-            if(recent==null) {
-                candidates=if(o.suggestWords)result.words else emptyList();candidateKind="typing";keyboard?.setCandidates(candidates)
-            }
-            flickWords=if(canFlickWords())result.flickWords else emptyList()
-            keyboard?.setFlickWords(flickWords)
+            adviceRaw=if(correct)raw else "";advice=result
+            flickWords=if(canFlickWords())predictions else emptyList()
+            flickRaw=raw
+            flickContext=if(flickWords.isEmpty())emptyList() else prior.orEmpty()
+            keyboard?.setFlickWords(flickWords,raw)
             if(o.checkSpelling && raw.isNotEmpty()) {
                 val marked=android.text.SpannableString(raw)
                 if(result.misspelled)marked.setSpan(android.text.style.SuggestionSpan(this@LumaInputMethodService,result.words.filterNot { it==raw }.toTypedArray(),android.text.style.SuggestionSpan.FLAG_MISSPELLED or android.text.style.SuggestionSpan.FLAG_EASY_CORRECT),0,raw.length,android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
@@ -405,12 +491,12 @@ class LumaInputMethodService : InputMethodService() {
         inkCandidates=emptyList();inkPanel?.clearInk();inkPanel?.showCandidates(emptyList())
     }
     private fun openTranslation() {
-        if(!session.policy.compose || session.policy.noLearning)return
+        if(!session.policy.compose || session.policy.noLearning || currentInputConnection==null)return
         val keys=keyboard ?: return;val root=rootView ?: return
         learningContext.reset();session.finish();clearConversion();showLetters();captureAllowed=false
         val controller=dev.luma.keyboard.translation.KeyboardTranslator(this,scope,keys,{generation},{raw -> withContext(worker) {runCatching {val decoder=pinyin ?: PinyinDecoder().also {pinyin=it};if(decoder.initialize(this@LumaInputMethodService))decoder.search(raw).map {it.text}else emptyList()}.getOrDefault(emptyList())}},{text ->
             if(!session.policy.compose || session.policy.noLearning || translator==null)false
-            else {session.insertLiteral(text);true}
+            else editorPort.batchEdit {session.insertLiteral(text)}
         },{showLetters();updateUi();requestAdvice()})
         translator=controller
         val container=android.widget.LinearLayout(this).apply {orientation=android.widget.LinearLayout.VERTICAL}
@@ -549,8 +635,14 @@ class LumaInputMethodService : InputMethodService() {
             val before=currentInputConnection?.getTextBeforeCursor(1,0)?.toString().orEmpty()
             if(before.isNotEmpty() && !before.last().isWhitespace())session.insertLiteral(" ")
             session.offerWord(words.first());candidates=words;candidateKind="glide"
-            keyboard?.setCandidates(words);updateUi()
+            keyboard?.setCandidates(words);refreshGlideFlicks();updateUi()
         }
+    }
+    private fun refreshGlideFlicks() {
+        flickRaw=session.compositionText
+        flickContext=emptyList()
+        flickWords=if(canFlickWords())FlickWord.glideAlternatives(flickRaw,candidates) else emptyList()
+        keyboard?.setFlickWords(flickWords)
     }
     private fun handleConversionKey(key: String): Boolean {
         val isPinyin=preferences.language==InputLanguage.CHINESE_PINYIN
@@ -600,9 +692,7 @@ class LumaInputMethodService : InputMethodService() {
     private fun selectCandidate(index: Int) {
         val word=candidates.getOrNull(index) ?: return
         if(!session.policy.compose)return
-        if(candidateKind=="clipboard") { clipChoices.getOrNull(index)?.let { pasteClip(it.entry,it.value) };clearConversion();updateUi();return }
-        if(candidateKind=="typing") { acceptTypingWord(word);return }
-        if(candidateKind=="glide") { conversionRequest++;session.offerWord(word);updateUi();return }
+        if(candidateKind=="glide") { conversionRequest++;session.offerWord(word);refreshGlideFlicks();updateUi();return }
         if(candidateKind=="kana") { session.offerWord(word);session.finish();clearConversion();updateUi();return }
         if(candidateKind!="pinyin")return
         val candidate=pinyinCandidates.getOrNull(index) ?: return
@@ -620,10 +710,18 @@ class LumaInputMethodService : InputMethodService() {
         }
     }
     private fun acceptFlickWord(suggestion: FlickWord): Boolean {
-        if(translator!=null || selectingPinyin || !canFlickWords() || suggestion !in flickWords || adviceRaw!=session.compositionText)return false
+        if(translator!=null || selectingPinyin || !canFlickWords() || suggestion !in flickWords || flickRaw!=session.compositionText)return false
         val raw=session.compositionText
-        val suffix=editorPort.beforeCursor(maxOf(1,raw.length))
-        if(raw.isEmpty() && suffix.lastOrNull()?.isWhitespace()==false || raw.isNotEmpty() && suffix!=raw)return false
+        val phrase=' ' in suggestion.word
+        val before=editorPort.beforeCursor(if(phrase)96+raw.length else maxOf(1,raw.length))
+        if(!before.endsWith(raw) || (raw.isEmpty() && before.lastOrNull()?.isWhitespace()==false))return false
+        if(candidateKind=="glide") {
+            val index=candidates.indexOf(suggestion.word)
+            if(index<0)return false
+            editorPort.batchEdit { selectCandidate(index) }
+            return true
+        }
+        if(phrase && PredictionContext.priorWords(before.dropLast(raw.length))!=flickContext)return false
         val word=when {
             session.capsLock -> suggestion.word.uppercase(Locale.ROOT)
             session.shifted -> suggestion.word.replaceFirstChar { it.titlecase(Locale.ROOT) }
@@ -635,7 +733,18 @@ class LumaInputMethodService : InputMethodService() {
     private fun acceptTypingWord(word: String): Boolean {
         val original=session.compositionText
         if(!session.acceptSuggestion(word))return false
-        rememberWordBoundary(word,original.length)
+        enqueueLearning(learningContext.confirmPending())
+        lastShiftAt=0
+        if(' ' !in word)rememberWordBoundary(word,original.length)
+        else {
+            if(learningCursor>=0)learningCursor+=word.length+1-original.length
+            if(TypingMemory.allowed(learning.enabled,session.policy,preferences.language)) {
+                for(token in word.split(' ')) {
+                    learningContext.boundary(token)
+                    enqueueLearning(learningContext.confirmPending())
+                }
+            } else learningContext.reset()
+        }
         clearConversion()
         updateUi()
         requestAdvice()
@@ -648,20 +757,23 @@ class LumaInputMethodService : InputMethodService() {
     private fun applyUi() {
         captureAllowed=translator==null && isInputViewShown && !session.policy.noLearning && preferences.options.clipboardEnabled
         if(translator!=null)translator?.updatePreferences(preferences)
-        else keyboard?.updateState(if(session.policy.noLearning) preferences.copy(recentEmoji=emptyList()) else preferences,session.policy,session.shifted,session.capsLock)
-        val dark=preferences.theme==KeyboardTheme.DARK || (preferences.theme==KeyboardTheme.SYSTEM && resources.configuration.uiMode and 0x30==0x20)
-        if(appliedDark!=dark)rootView?.setBackgroundColor(keyboard?.surfaceColor ?: if(dark) Color.rgb(51,51,51)else Color.rgb(213,215,223))
+        else keyboard?.updateState(if(session.policy.noLearning) preferences.copy(recentEmoji=emptyList()) else preferences,
+            session.policy,session.shifted,session.capsLock,session.shifted && (lastShiftAt>0 || session.capsLock))
+        keyboard?.setEditingState(toolbarEditorAllowed(),hasSelection,clipboardHasContent)
+        val dark=preferences.theme.isDark(resources.configuration.uiMode)
+        val surface=keyboard?.surfaceColor ?: if(dark) Color.rgb(51,51,51) else Color.rgb(213,215,223)
+        if(appliedSurface!=surface)rootView?.setBackgroundColor(surface)
         inkPanel?.setPalette(dark)
         clipPanel?.palette(dark)
         voice?.view?.palette(dark)
-        if(appliedDark!=dark)window?.window?.let { w ->
-            val isDark=preferences.theme==KeyboardTheme.DARK || (preferences.theme==KeyboardTheme.SYSTEM && resources.configuration.uiMode and 0x30==0x20)
+        if(appliedDark!=dark || appliedSurface!=surface)window?.window?.let { w ->
             @Suppress("DEPRECATION")
-            w.navigationBarColor=keyboard?.surfaceColor ?: if(isDark) Color.rgb(51,51,51) else Color.rgb(213,215,223)
+            w.navigationBarColor=surface
             @Suppress("DEPRECATION")
-            w.decorView.systemUiVisibility=if(isDark) 0 else View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+            w.decorView.systemUiVisibility=if(dark) 0 else View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
         }
         appliedDark=dark
+        appliedSurface=surface
     }
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
         if(translator!=null)translator?.relayout()else showLetters()

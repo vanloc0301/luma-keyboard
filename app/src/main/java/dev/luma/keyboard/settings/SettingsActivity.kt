@@ -25,6 +25,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -67,7 +68,7 @@ class SettingsActivity : ComponentActivity() {
             val prefs by store.preferences.collectAsState(initial=KeyboardPreferences())
             val learning by learningStore.state.collectAsState(initial=LearningState())
             val scope=rememberCoroutineScope()
-            val dark=when(prefs.theme) { KeyboardTheme.DARK->true;KeyboardTheme.LIGHT->false;else->isSystemInDarkTheme() }
+            val dark=prefs.theme.isDark(LocalConfiguration.current.uiMode)
             val palette=if(dark) Palette(Color(0xff000000),Color(0xff1c1c1e),Color.White,Color(0xffb0b0b8),Color(0xff454549),Color(0xff66adff),Color(0xff001c3d)) else LocalPalette.current
             SideEffect {
                 val style=if(dark) SystemBarStyle.dark(android.graphics.Color.TRANSPARENT) else SystemBarStyle.light(android.graphics.Color.TRANSPARENT,android.graphics.Color.TRANSPARENT)
@@ -78,7 +79,7 @@ class SettingsActivity : ComponentActivity() {
             BackHandler(enabled=screen!=0) { screen=0 }
             CompositionLocalProvider(LocalPalette provides palette) {
                 Column(Modifier.fillMaxSize().background(palette.background).statusBarsPadding().navigationBarsPadding().imePadding()) {
-                    val title=when(screen) { 1->"Gõ thử";2->"Ngôn ngữ";3->"Giao diện";4->"Phản hồi bàn phím";5->"Quyền riêng tư";6->"Bàn phím một tay";7->"Nguồn và giấy phép";8->"Viết tay";9->"Lựa chọn ưu tiên";10->"Chỉnh sửa và đề xuất";11->"Từ điển cá nhân";12->"Bảng nhớ tạm";13->"Nhập bằng giọng nói";else->"Bàn phím" }
+                    val title=when(screen) { 1->"Gõ thử";2->"Ngôn ngữ";3->"Chủ đề";4->"Phản hồi bàn phím";5->"Quyền riêng tư";6->"Bàn phím một tay";7->"Nguồn và giấy phép";8->"Viết tay";9->"Lựa chọn ưu tiên";10->"Chỉnh sửa và đề xuất";11->"Từ điển cá nhân";12->"Bảng nhớ tạm";13->"Nhập bằng giọng nói";else->"Bàn phím" }
                     Box(Modifier.fillMaxWidth().heightIn(min=54.dp).padding(horizontal=8.dp)) {
                         Label(title,17,true,modifier=Modifier.align(Alignment.Center).padding(horizontal=64.dp,vertical=16.dp))
                         if(screen!=0) Box(Modifier.align(Alignment.CenterStart).size(48.dp).semantics { contentDescription="Quay lại Bàn phím" }.clickable(role=Role.Button) { screen=0 },contentAlignment=Alignment.Center) { Chevron(false,palette.accent) }
@@ -105,7 +106,7 @@ class SettingsActivity : ComponentActivity() {
                                 Separator()
                                 SettingsLink("Nhập bằng giọng nói",if(prefs.options.voiceEnabled)"Bật"else"Tắt") { screen=13 }
                                 Separator()
-                                SettingsLink("Giao diện",when(prefs.theme) { KeyboardTheme.SYSTEM->"Tự động";KeyboardTheme.LIGHT->"Sáng";KeyboardTheme.DARK->"Tối" }) { screen=3 }
+                                SettingsLink("Chủ đề",prefs.theme.label.substringBefore(" ·")) { screen=3 }
                                 Separator()
                                 SettingsLink("Bàn phím một tay",when(prefs.oneHand) { OneHand.OFF->"Tắt";OneHand.LEFT->"Trái";OneHand.RIGHT->"Phải" }) { screen=6 }
                                 if(prefs.language==InputLanguage.CHINESE_PINYIN) {
@@ -143,8 +144,8 @@ class SettingsActivity : ComponentActivity() {
                             }
                             Footnote("Bật các bàn phím bạn muốn dùng. Chạm địa cầu để chuyển giữa các bàn phím đã bật. Tiếng Nhật Romaji→Kana; chuyển Kana→Kanji cần bộ máy riêng.")
                         } else if(screen==3) {
-                            Group("GIAO DIỆN") {
-                                Choices(KeyboardTheme.entries,prefs.theme,{ when(it) { KeyboardTheme.SYSTEM->"Tự động";KeyboardTheme.LIGHT->"Sáng";KeyboardTheme.DARK->"Tối" } }) { scope.launch { store.save(prefs.copy(theme=it)) } }
+                            Group("CHỦ ĐỀ BÀN PHÍM") {
+                                Choices(KeyboardTheme.entries,prefs.theme,KeyboardTheme::label) { scope.launch { store.save(prefs.copy(theme=it)) } }
                             }
                             Group("KÍCH THƯỚC") {
                                 Stepper("Chiều cao khi dựng dọc",prefs.rowHeight,42,76,2,"${prefs.rowHeight*100/54}%") { scope.launch { store.save(prefs.copy(rowHeight=it)) } }
@@ -172,7 +173,7 @@ class SettingsActivity : ComponentActivity() {
                                     if(confirmClear)scope.launch {learningStore.clear();confirmClear=false} else confirmClear=true
                                 }
                             }
-                            Footnote("Khi bật, Luma lưu tần suất từ và cặp từ trên máy để ưu tiên gợi ý. Không lưu nguyên câu, không gửi dữ liệu học lên mạng. Bỏ qua mật khẩu, chế độ riêng tư, email, địa chỉ web và ô yêu cầu không gợi ý; không học từ dán hoặc giọng nói. Tắt sẽ ngừng học; Xóa từ đã học sẽ xóa dữ liệu này, giữ từ điển bạn tự thêm.")
+                            Footnote("Học từ trên máy mặc định bật và giúp xếp hạng gợi ý vuốt lên cùng Tự động sửa. Bàn phím chỉ lưu tần suất từ và cặp từ. Bỏ qua mật khẩu, chế độ riêng tư, email, địa chỉ web, ô yêu cầu tắt gợi ý, văn bản dán và giọng nói. Bạn có thể tắt hoặc xóa dữ liệu học bất cứ lúc nào.")
                             Group("TỰ ĐỘNG SỬA LỖI") {
                                 Toggle("Tự động sửa",o.autoCorrection) { scope.launch { store.save(prefs.copy(options=o.copy(autoCorrection=it))) } };Separator()
                                 Toggle("Tự động viết hoa",prefs.autoCap) { scope.launch { store.save(prefs.copy(autoCap=it)) } }
@@ -184,12 +185,10 @@ class SettingsActivity : ComponentActivity() {
                             }
                             Footnote("Chọn Luma làm trình kiểm tra mặc định để kiểm tra trong các ứng dụng có hỗ trợ. Chính tả dùng từ điển Việt/Anh; ngữ pháp hiện có quy tắc lặp từ và một số mẫu câu tiếng Anh. Chỉ xử lý trên máy. Nhấn Xóa ngay sau tự sửa để hoàn tác.")
                             Group("ĐỀ XUẤT") {
-                                Toggle("Đề xuất từ",o.suggestWords) { scope.launch { store.save(prefs.copy(options=o.copy(suggestWords=it))) } };Separator()
-                                Toggle("Dải gợi ý",o.suggestionStrip) { scope.launch { store.save(prefs.copy(options=o.copy(suggestionStrip=it))) } };Separator()
                                 Toggle("Vuốt lên để nhập từ",o.flickWords) { scope.launch { store.save(prefs.copy(options=o.copy(flickWords=it))) } };Separator()
                                 Toggle("Ẩn từ phản cảm phổ biến",o.blockOffensive) { scope.launch { store.save(prefs.copy(options=o.copy(blockOffensive=it))) } }
                             }
-                            Footnote("Khi gõ tiếng Việt, vuốt lên từ phím có nhãn gợi ý để chèn từ và dấu cách. Đề xuất từ cần được bật.")
+                            Footnote("Với tiếng Việt và tiếng Anh, vuốt lên từ phím có nhãn để nhập từ hoặc cụm từ do iBBKey dự đoán.")
                         } else if(screen==11) {
                             DictionarySettings(prefs.language.glideTag ?: prefs.language.tag.substringBefore('-'))
                         } else if(screen==12) {
@@ -316,8 +315,6 @@ class SettingsActivity : ComponentActivity() {
     Group("") { Toggle("Lưu lịch sử bảng nhớ tạm",o.clipboardEnabled){change(o.copy(clipboardEnabled=it))} }
     Footnote("Chỉ lưu nội dung mới sao chép khi đang dùng Luma, sau khi bạn bật lịch sử. Không lấy mục đã có sẵn; bỏ qua nội dung được đánh dấu nhạy cảm, trường mật khẩu và chế độ ẩn danh. Mục thường hết hạn sau1giờ; mục ghim giữ đến khi bạn xóa.")
     if(o.clipboardEnabled)Group("ĐỀ XUẤT") {
-        Toggle("Hiện ảnh/văn bản mới trên dải gợi ý",o.clipboardSuggestions){change(o.copy(clipboardSuggestions=it))};Separator()
-        Toggle("Gợi ý địa chỉ, điện thoại và email",o.clipboardEntities){change(o.copy(clipboardEntities=it))};Separator()
         Toggle("Lưu ảnh chụp màn hình gần đây",o.clipboardScreenshots){ enabled ->
             if(!enabled)change(o.copy(clipboardScreenshots=false))else {
                 if(imagePermissions.any { androidx.core.content.ContextCompat.checkSelfPermission(context,it)==android.content.pm.PackageManager.PERMISSION_GRANTED })change(o.copy(clipboardScreenshots=true))else permission.launch(imagePermissions)
@@ -372,24 +369,32 @@ class SettingsActivity : ComponentActivity() {
         Toggle("Hàng số",o.numberRow){change(o.copy(numberRow=it))};Separator()
         Toggle("Hàng số cho mật khẩu",o.passwordNumberRow){change(o.copy(passwordNumberRow=it))};Separator()
         Toggle("Phím biểu tượng cảm xúc",o.emojiKey){change(o.copy(emojiKey=it))};Separator()
+        Toggle("Dùng @ thay phím biểu tượng cảm xúc",o.atKeyInsteadOfEmoji){change(o.copy(atKeyInsteadOfEmoji=it))};Separator()
         Toggle("Phím chuyển đổi ngôn ngữ",o.languageKey){change(o.copy(languageKey=it))};Separator()
         Toggle("Phím dấu phẩy",o.commaKey){change(o.copy(commaKey=it))};Separator()
         Toggle("Phím dấu chấm",o.periodKey){change(o.copy(periodKey=it))}
     }
     Group("BỐ CỤC") {
-        Toggle("Dải gợi ý",o.suggestionStrip){change(o.copy(suggestionStrip=it))};Separator()
+        Toggle("Thanh công cụ phía trên",o.topToolbar){change(o.copy(topToolbar=it))};Separator()
+        Toggle("Vuốt xuống để đóng bàn phím",o.swipeToDismiss){change(o.copy(swipeToDismiss=it))};Separator()
         Toggle("Cho phép khóa chữ hoa",o.capsLock){change(o.copy(capsLock=it))};Separator()
         Toggle("Chạm phím thông minh",o.smartTouch){change(o.copy(smartTouch=it))}
     }
     Footnote("Chạm phím thông minh cân nhắc vị trí chạm và chữ đang gõ khi chạm sát ranh giới. Không áp dụng cho mật khẩu, email hoặc địa chỉ web.")
-    Footnote("Ứng viên tiếng Trung/Nhật vẫn hiển thị để chọn chữ. Bạn có thể bật đồng thời phím emoji và địa cầu như bàn phím iPhone.")
+    Footnote("Ô nhập email tự dùng phím @. Nếu đã chọn thay Emoji bằng @ khi gõ thường, giữ @ để mở Emoji. Khi bật thanh công cụ phía trên, vuốt ngang phím cách để đổi ngôn ngữ nếu đã bật phím chuyển đổi ngôn ngữ.")
+    Footnote("Bắt đầu vuốt xuống từ thanh công cụ, hàng chọn chữ hoặc mép trên bàn phím để đóng.")
     Group("PHÍM TẮT") {
         Toggle("Dấu cách sau dấu câu",o.autoSpacePunctuation){change(o.copy(autoSpacePunctuation=it))};Separator()
         Toggle("Về chữ cái sau dấu nháy đơn",o.apostropheReturn){change(o.copy(apostropheReturn=it))};Separator()
-        Toggle("Giữ phím để nhập ký hiệu",o.longPressSymbols){change(o.copy(longPressSymbols=it))};Separator()
-        Toggle("Vuốt xuống để nhập ký hiệu",o.flickSymbols){change(o.copy(flickSymbols=it))}
+        Toggle("Hiện ký hiệu trên phím",o.symbolHints){change(o.copy(symbolHints=it))}
+        if(!o.symbolHints) {
+            Separator()
+            Toggle("Giữ phím để nhập ký hiệu",o.longPressSymbols){change(o.copy(longPressSymbols=it))};Separator()
+            Toggle("Vuốt xuống để nhập ký hiệu",o.flickSymbols){change(o.copy(flickSymbols=it))}
+        }
     }
-    if(o.flickSymbols)Group("") { Stepper("Độ nhạy vuốt",o.flickThreshold,12,48,6,if(o.flickThreshold<=18)"Cao"else if(o.flickThreshold<=30)"Bình thường"else"Thấp") { change(o.copy(flickThreshold=it)) } }
+    if(o.symbolHints)Footnote("Giữ phím hoặc vuốt xuống để nhập ký hiệu trên phím. Nhấn Shift để xem lớp ký hiệu thứ hai.")
+    if(o.flickSymbols || o.symbolHints)Group("") { Stepper("Độ nhạy vuốt",o.flickThreshold,12,48,6,if(o.flickThreshold<=18)"Cao"else if(o.flickThreshold<=30)"Bình thường"else"Thấp") { change(o.copy(flickThreshold=it)) } }
     Group("THAO TÁC") {
         Stepper("Thời gian chạm và giữ",o.longPressDelay,200,800,20,"${o.longPressDelay} mili giây"){change(o.copy(longPressDelay=it))};Separator()
         Toggle("Xóa nguyên từ vừa vuốt",o.deleteGlideWord){change(o.copy(deleteGlideWord=it))}

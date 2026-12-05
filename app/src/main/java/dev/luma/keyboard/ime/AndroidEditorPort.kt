@@ -35,6 +35,7 @@ class AndroidEditorPort(
         return try {connection()?.setComposingText(text,1) ?: false}finally {ImePerformance.endSection(3,tick)}
     }
     override fun finish() { connection()?.finishComposingText() }
+    fun editAction(action: Int)=connection()?.performContextMenuAction(action)==true
     override fun beforeCursor(max: Int) = connection()?.getTextBeforeCursor(max,0)?.toString() ?: ""
     private val characters=BreakIterator.getCharacterInstance(Locale.ROOT)
     override fun deletePrevious() {

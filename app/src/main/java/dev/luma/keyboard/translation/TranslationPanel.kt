@@ -10,6 +10,8 @@ import android.view.Gravity
 import android.widget.*
 import dev.luma.keyboard.R
 
+enum class TranslationStatus { CHECKING, NEEDS_MODEL, DOWNLOADING, READY, TRANSLATING, RETRY }
+
 // Explicit native styling inside the IME; no AppCompat theme.
 @android.annotation.SuppressLint("AppCompatCustomView")
 class TranslationPanel(context: Context): LinearLayout(context) {
@@ -31,22 +33,25 @@ class TranslationPanel(context: Context): LinearLayout(context) {
     private var source="vi"
     private var target="en"
     private var translated=""
-    private var busy=false
-    private var needsModel=false
-    private var hasText=false
-    private var notice=false
+    private var status=TranslationStatus.CHECKING
     private var message=""
     private val toolbar=LinearLayout(context)
     private val back=button("‹"){onClose()}.apply {contentDescription="Đóng bảng dịch";textSize=28f}
     private val from: TextView=button("Tiếng Việt"){pick(from,true)}
     private val to: TextView=button("Tiếng Anh"){pick(to,false)}
     private val swap=button("⇄"){onSwap()}.apply {contentDescription="Đảo ngôn ngữ dịch";textSize=20f}
-    private val action=button("Dịch"){when {busy->onCancel();translated.isNotBlank()->onInsert();else->onTranslate()}}
+    private val action=button("Chèn") {
+        when(status) {
+            TranslationStatus.DOWNLOADING -> onCancel()
+            TranslationStatus.NEEDS_MODEL,TranslationStatus.RETRY -> onTranslate()
+            else -> if(translated.isNotBlank())onInsert()
+        }
+    }
     private val sourceBox=FrameLayout(context)
     val editor=object: EditText(context) {
         override fun onSelectionChanged(start: Int,end: Int) {super.onSelectionChanged(start,end);if(!mutating)onSelection()}
     }
-    private val clearSource=button("×"){onClear()}.apply {contentDescription="Xóa văn bản cần dịch";textSize=22f}
+    private val clearSource=button("×"){onClear()}.apply {contentDescription="Xóa văn bản cần dịch";textSize=22f;visibility=View.GONE}
     private val meta=LinearLayout(context)
     private val output=TextView(context)
     private val badge=ImageView(context)
@@ -61,16 +66,26 @@ class TranslationPanel(context: Context): LinearLayout(context) {
         editor.imeOptions=android.view.inputmethod.EditorInfo.IME_FLAG_NO_ENTER_ACTION
         editor.showSoftInputOnFocus=false;editor.filters=arrayOf(InputFilter.LengthFilter(1000));editor.setSingleLine(true)
         editor.setPadding(dp(12),dp(2),dp(40),dp(2))
-        editor.addTextChangedListener(object: TextWatcher {override fun beforeTextChanged(s: CharSequence?,start: Int,count: Int,after: Int){};override fun onTextChanged(s: CharSequence?,start: Int,before: Int,count: Int){};override fun afterTextChanged(s: Editable?){onText()}})
+        editor.addTextChangedListener(object: TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?,start: Int,count: Int,after: Int){}
+            override fun onTextChanged(s: CharSequence?,start: Int,before: Int,count: Int){}
+            override fun afterTextChanged(s: Editable?){
+                clearSource.visibility=if(s.isNullOrEmpty())View.GONE else View.VISIBLE
+                onText()
+            }
+        })
         sourceBox.addView(editor,FrameLayout.LayoutParams(-1,-1))
         sourceBox.addView(clearSource,FrameLayout.LayoutParams(dp(40),-1,Gravity.END));addView(sourceBox,LayoutParams(-1,dp(44)))
-        meta.gravity=Gravity.CENTER_VERTICAL;meta.setPadding(dp(6),0,dp(2),0);addView(meta,LayoutParams(-1,dp(28)))
-        output.textSize=13f;output.maxLines=1;output.ellipsize=TextUtils.TruncateAt.END
+        meta.gravity=Gravity.CENTER_VERTICAL;meta.setPadding(dp(8),dp(5),dp(4),dp(5))
+        meta.minimumHeight=dp(28)
+        addView(meta,LayoutParams(-1,-2).apply {topMargin=dp(3)})
+        output.textSize=13f;output.ellipsize=TextUtils.TruncateAt.END
+        output.includeFontPadding=false
         output.setOnClickListener {if(translated.isNotBlank())showFullResult()}
         meta.addView(output,LayoutParams(0,-2,1f))
         badge.scaleType=ImageView.ScaleType.FIT_CENTER;badge.contentDescription="Powered by Google Translate"
         meta.addView(badge,LayoutParams(dp(150),dp(18)))
-        render();palette(false)
+        applyOrientation();palette(false)
     }
     private fun dp(value: Int)=(value*density).toInt()
     private fun button(label: String,click: ()->Unit)=TextView(context).apply {
@@ -82,22 +97,29 @@ class TranslationPanel(context: Context): LinearLayout(context) {
         from.text=TranslationLanguages.label(source)+" ▾";to.text=TranslationLanguages.label(target)+" ▾"
         from.contentDescription="Ngôn ngữ nguồn: ${TranslationLanguages.label(source)}";to.contentDescription="Ngôn ngữ đích: ${TranslationLanguages.label(target)}"
     }
-    fun status(message: String,busy: Boolean=false,needsModel: Boolean=false,hasText: Boolean=true,notice: Boolean=false) {
-        this.message=message;this.busy=busy;this.needsModel=needsModel;this.hasText=hasText;this.notice=notice;render()
+    fun status(value: TranslationStatus,message: String="") {
+        if(status==value && this.message==message)return
+        status=value;this.message=message;render()
     }
-    fun result(text: String){translated=text;render()}
+    fun result(text: String){if(translated!=text){translated=text;render()}}
     private fun render() {
         val result=translated.isNotBlank()
-        action.text=when {busy->"Hủy";result->"Chèn";needsModel->"Tải";else->"Dịch với\nGoogle"}
-        action.contentDescription=when {busy->"Hủy chờ dịch";result->"Chèn bản dịch";needsModel->"Tải gói dịch";else->"Dịch với Google"}
-        action.isEnabled=busy || result || needsModel || hasText;action.alpha=if(action.isEnabled)1f else .4f
+        val label=when(status) {
+            TranslationStatus.DOWNLOADING -> "Hủy chờ" to "Hủy chờ tải gói dịch"
+            TranslationStatus.NEEDS_MODEL -> "Tải gói" to "Tải gói dịch"
+            TranslationStatus.RETRY -> "Thử lại" to "Thử dịch lại"
+            else -> "Chèn" to "Chèn bản dịch"
+        }
+        action.text=label.first;action.contentDescription=label.second
+        action.isEnabled=result || status in setOf(TranslationStatus.DOWNLOADING,TranslationStatus.NEEDS_MODEL,TranslationStatus.RETRY)
+        action.alpha=if(action.isEnabled)1f else .4f
         action.setTextColor(if(result)Color.WHITE else if(dark)Color.rgb(130,185,255)else Color.rgb(0,102,214))
         action.background=GradientDrawable().apply {setColor(if(result)Color.rgb(0,122,255)else if(dark)Color.rgb(65,65,70)else Color.rgb(230,234,244));cornerRadius=dp(17).toFloat()}
-        meta.visibility=if(result || busy || needsModel || notice)View.VISIBLE else View.GONE
+        meta.visibility=if(result || message.isNotBlank())View.VISIBLE else View.GONE
         output.text=if(result)translated else message
         output.contentDescription=if(result)"Bản dịch: $translated. Chạm để xem đầy đủ" else message
+        output.isClickable=result;output.isFocusable=result
         badge.visibility=if(result)View.VISIBLE else View.GONE
-        clearSource.visibility=if(editor.length()>0)View.VISIBLE else View.GONE
     }
     fun clear(){popup?.dismiss();mutating=true;editor.text?.clear();mutating=false;translated="";render()}
     fun confirmDownload(download: (Boolean)->Unit) {
@@ -130,9 +152,15 @@ class TranslationPanel(context: Context): LinearLayout(context) {
         listOf(back,from,to,swap,output,editor,clearSource).forEach {it.setTextColor(ink)}
         editor.setHintTextColor(if(dark)Color.LTGRAY else Color.DKGRAY)
         editor.background=GradientDrawable().apply {setColor(if(dark)Color.rgb(75,75,78)else Color.WHITE);cornerRadius=dp(22).toFloat()}
+        meta.background=GradientDrawable().apply {setColor(if(dark)Color.rgb(62,62,66)else Color.rgb(240,242,246));cornerRadius=dp(10).toFloat()}
         badge.setImageResource(if(dark)R.drawable.google_translate_attribution_white else R.drawable.google_translate_attribution)
         render()
     }
-    fun applyOrientation(){toolbar.layoutParams.height=dp(if(resources.configuration.orientation==Configuration.ORIENTATION_LANDSCAPE)36 else 40)}
+    fun applyOrientation(){
+        val landscape=resources.configuration.orientation==Configuration.ORIENTATION_LANDSCAPE
+        toolbar.layoutParams.height=dp(if(landscape)36 else 40)
+        output.maxLines=if(landscape)1 else 2
+        requestLayout()
+    }
     override fun onDetachedFromWindow(){popup?.dismiss();super.onDetachedFromWindow()}
 }

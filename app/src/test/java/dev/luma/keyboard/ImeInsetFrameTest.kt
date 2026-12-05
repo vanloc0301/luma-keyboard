@@ -30,7 +30,7 @@ class ImeInsetFrameTest {
         assertEquals(132,frame.paddingBottom)
         assertEquals(frame.height-132,keyboard.bottom)
         val nodes=(0..100).mapNotNull { keyboard.accessibilityNodeProvider.createAccessibilityNodeInfo(it) }
-        assertTrue(nodes.any { it.text?.toString()=="Đổi ngôn ngữ" })
+        assertTrue(nodes.any { it.text?.toString()=="Hoàn tác" })
         assertTrue(nodes.any { it.text?.toString()=="Nhập bằng giọng nói" })
         nodes.forEach { node -> val bounds=Rect();node.getBoundsInScreen(bounds);assertTrue(bounds.bottom<=frame.height-132) }
         val expanded=frame.height

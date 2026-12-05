@@ -3,6 +3,7 @@ package dev.luma.keyboard
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Color
 import android.os.Looper
 import android.view.MotionEvent
 import android.view.View
@@ -30,7 +31,7 @@ class KeyboardViewTest {
     private fun create(width: Int=786): IosKeyboardView {
         val c: Context=RuntimeEnvironment.getApplication()
         return IosKeyboardView(c).apply {
-            updateState(KeyboardPreferences(),EditorPolicy(1),false,false)
+            updateState(KeyboardPreferences(options=dev.luma.keyboard.settings.TypingOptions(flickWords=false,topToolbar=false)),EditorPolicy(1),false,false)
             measure(View.MeasureSpec.makeMeasureSpec(width,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(1000,View.MeasureSpec.AT_MOST))
             layout(0,0,measuredWidth,measuredHeight)
         }
@@ -211,13 +212,232 @@ class KeyboardViewTest {
         event(view,MotionEvent.ACTION_UP,x,y)
         assertTrue(words.isEmpty() && keys.isEmpty())
         view.updateState(prefs,EditorPolicy(1,0x1000000),false,false)
-        event(view,MotionEvent.ACTION_DOWN,x,y)
-        event(view,MotionEvent.ACTION_UP,x,y-60)
+        val (privateX,privateY)=center(view,"t")
+        event(view,MotionEvent.ACTION_DOWN,privateX,privateY)
+        event(view,MotionEvent.ACTION_UP,privateX,privateY-60)
         assertTrue(words.isEmpty());assertEquals(listOf("t"),keys)
     }
-    @Test fun numberPageResizesWhenCandidateStripDisappearsAndNewEditorStartsWithLetters() {
-        val view=create();val originalHeight=view.height
-        val (x,y)=center(view,"123");event(view,MotionEvent.ACTION_DOWN,x,y);event(view,MotionEvent.ACTION_UP,x,y)
+    @Test fun graphiteUsesCompactRaisedKeysWithWorkingTapAndFlickTargets() {
+        val view=create()
+        val plainSurface=view.surfaceColor
+        val plainHeight=view.height
+        val initial=view.preferences
+        val (plainX,plainY)=center(view,"t")
+        view.updateState(initial.copy(theme=KeyboardTheme.GRAPHITE,options=initial.options.copy(flickWords=true)),view.policy,false,false)
+        view.measure(View.MeasureSpec.makeMeasureSpec(view.width,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(1000,View.MeasureSpec.AT_MOST))
+        view.layout(0,0,view.measuredWidth,view.measuredHeight)
+        val (x,y)=center(view,"t")
+        assertNotEquals(plainSurface,view.surfaceColor)
+        assertEquals(plainX,x)
+        assertTrue(y<plainY)
+        assertTrue(view.height<plainHeight)
+        fun keyHeight(label: String): Int = (0..100).asSequence().mapNotNull(view.accessibilityNodeProvider::createAccessibilityNodeInfo)
+            .first { it.text?.toString()==label }.let { node -> android.graphics.Rect().also(node::getBoundsInScreen).height() }
+        val space="Dấu cách. Giữ để di chuyển con trỏ"
+        assertTrue(keyHeight(space)<keyHeight("t"))
+        assertEquals(keyHeight(space),keyHeight("Xuống dòng"))
+        assertTrue(keyHeight(space)>=keyHeight("t")*.92f)
+        val word=FlickWord('t',"tối nay")
+        view.setFlickWords(listOf(word))
+        val picked=mutableListOf<FlickWord>()
+        val typed=mutableListOf<String>()
+        view.onKey={typed.add(it)}
+        view.onFlickWord={picked.add(it);true}
+        val bitmap=Bitmap.createBitmap(view.width,view.height,Bitmap.Config.ARGB_8888)
+        val canvas=Canvas(bitmap)
+        view.draw(canvas)
+        assertEquals(view.surfaceColor,bitmap.getPixel(0,0))
+        val sampleX=x.toInt()-22
+        val sampleY=y.toInt()+19
+        val face=bitmap.getPixel(sampleX,sampleY)
+        val (nextX,_)=center(view,"y")
+        assertNotEquals(view.surfaceColor,face)
+        assertEquals(view.surfaceColor,bitmap.getPixel(((x+nextX)/2).toInt(),sampleY))
+        fun iconBounds(label: String,halfWidth: Int): android.graphics.Rect {
+            val (cx,cy)=center(view,label)
+            val bounds=android.graphics.Rect()
+            for(column in (cx-halfWidth).toInt()..(cx+halfWidth).toInt())for(row in (cy-18).toInt()..(cy+18).toInt()) {
+                if(Color.red(bitmap.getPixel(column,row))>160)bounds.union(column,row,column+1,row+1)
+            }
+            return bounds
+        }
+        val spaceBounds=iconBounds(space,70)
+        assertTrue(spaceBounds.width()>110 && spaceBounds.height()<12)
+        val enterBounds=iconBounds("Xuống dòng",60)
+        assertTrue(enterBounds.width()>58 && enterBounds.height() in 24..30)
+        for(label in listOf("Chữ hoa","Xóa")) {
+            val bounds=iconBounds(label,26)
+            assertTrue(bounds.height()>=23 && bounds.width()>bounds.height()*1.35f)
+        }
+        val (shiftX,shiftY)=center(view,"Chữ hoa")
+        assertTrue(Color.red(bitmap.getPixel(shiftX.toInt(),shiftY.toInt()))>160)
+        val (deleteX,deleteY)=center(view,"Xóa")
+        assertTrue(Color.red(bitmap.getPixel(deleteX.toInt()+13,deleteY.toInt()))>160)
+        assertTrue(Color.red(bitmap.getPixel(deleteX.toInt()+4,deleteY.toInt()))<60)
+        val (emojiX,emojiY)=center(view,"Emoji")
+        assertTrue(Color.red(bitmap.getPixel(emojiX.toInt(),emojiY.toInt()))>160)
+        event(view,MotionEvent.ACTION_DOWN,x,y)
+        view.draw(canvas)
+        assertTrue(Color.red(bitmap.getPixel(sampleX,sampleY))>Color.red(face))
+        event(view,MotionEvent.ACTION_UP,x,y)
+        assertEquals(listOf("t"),typed)
+        event(view,MotionEvent.ACTION_DOWN,x,y)
+        event(view,MotionEvent.ACTION_MOVE,x,y-35)
+        view.draw(canvas)
+        event(view,MotionEvent.ACTION_UP,x,y-65)
+        view.draw(canvas)
+        assertEquals(listOf(word),picked)
+        for(label in listOf(space,"Xuống dòng")) {
+            val (keyX,keyY)=center(view,label)
+            event(view,MotionEvent.ACTION_DOWN,keyX,keyY)
+            event(view,MotionEvent.ACTION_UP,keyX,keyY)
+        }
+        assertEquals(listOf("t","SPACE","RETURN"),typed)
+        bitmap.recycle()
+    }
+    @Test fun graphiteShowsTypedPrefixBrighterThanTheRemainderUntilLift() {
+        val view=create()
+        val initial=view.preferences
+        view.updateState(initial.copy(theme=KeyboardTheme.GRAPHITE,options=initial.options.copy(flickWords=true)),view.policy,false,false)
+        val (x,y)=center(view,"r")
+        val words=listOf(FlickWord('r',"there"))
+        val bitmap=Bitmap.createBitmap(view.width,view.height,Bitmap.Config.ARGB_8888)
+        val canvas=Canvas(bitmap)
+        val bright=0xfff3f4f6.toInt()
+        val dim=0xffa7a9af.toInt()
+        fun count(color: Int): Int = (0 until (y-12).toInt()).sumOf { row ->
+            ((x-70).toInt()..(x+70).toInt()).count { column -> bitmap.getPixel(column,row)==color }
+        }
+        view.setFlickWords(words)
+        view.draw(canvas)
+        val untyped=count(dim)
+        assertTrue(untyped>0)
+        assertEquals(0,count(bright))
+        view.setFlickWords(words,"th")
+        view.draw(canvas)
+        val typed=count(bright)
+        assertTrue(typed>0)
+        assertTrue(count(dim) in 1 until untyped)
+        event(view,MotionEvent.ACTION_DOWN,x,y)
+        event(view,MotionEvent.ACTION_MOVE,x,y-54)
+        view.draw(canvas)
+        assertTrue(count(bright)>typed)
+        assertEquals(0,count(dim))
+        event(view,MotionEvent.ACTION_CANCEL,x,y-54)
+        bitmap.recycle()
+    }
+    @Test fun toolbarOrdersUndoRedoBeforeCopyPasteAndUpdatesAccessibilityState() {
+        val view=create(640)
+        val prefs=view.preferences.copy(oneHand=OneHand.RIGHT,options=view.preferences.options.copy(topToolbar=true))
+        view.updateState(prefs,EditorPolicy(1),false,false)
+        view.setCandidates(listOf("chào"))
+        val buttons=listOf("Hoàn tác","Làm lại","Sao chép","Dán","Dịch văn bản","Bảng nhớ tạm","Nhập bằng giọng nói")
+        val locations=buttons.map { center(view,it) }
+        assertTrue(locations.zipWithNext().all { (left,right) -> left.first<right.first && left.second==right.second })
+        assertFalse((0..100).any { view.accessibilityNodeProvider.createAccessibilityNodeInfo(it)?.text=="chào" })
+        assertTrue(center(view,"Emoji").second>locations.first().second)
+        val events=mutableListOf<String>();view.onKey={events+=it}
+        fun tap(label: String) {
+            val (x,y)=center(view,label)
+            event(view,MotionEvent.ACTION_DOWN,x,y);event(view,MotionEvent.ACTION_UP,x,y)
+        }
+        view.setEditingState(true,false,false)
+        tap("Sao chép");tap("Dán")
+        assertTrue(events.isEmpty())
+        view.setEditingState(true,true,true)
+        tap("Sao chép");tap("Dán")
+        assertEquals(listOf("EDIT_COPY","EDIT_PASTE"),events)
+        val (sx,sy)=center(view,"Dấu cách. Giữ để di chuyển con trỏ")
+        event(view,MotionEvent.ACTION_DOWN,sx,sy);event(view,MotionEvent.ACTION_UP,sx+90,sy)
+        assertEquals("LANG",events.last())
+        view.updateState(prefs.copy(theme=KeyboardTheme.GRAPHITE),EditorPolicy(1),false,false)
+        assertTrue(center(view,"Hoàn tác").second<locations.first().second)
+        tap("Sao chép")
+        assertEquals("EDIT_COPY",events.last())
+        view.updateState(prefs,EditorPolicy(1,0x1000000),false,false)
+        assertFalse((0..100).any { view.accessibilityNodeProvider.createAccessibilityNodeInfo(it)?.text=="Sao chép" })
+    }
+    @Test fun fullPhraseKeepsItsAnchorWhenAdjacentLowerRankedLabelWouldOverlap() {
+        val view=create(590)
+        val prefs=view.preferences.copy(options=view.preferences.options.copy(flickWords=true,suggestWords=false))
+        view.updateState(prefs,EditorPolicy(1),false,false)
+        view.setFlickWords(listOf(FlickWord('d',"đường về nhà"),FlickWord('f',"feedback"),FlickWord('p',"phải")))
+        fun actions(label: String)=(0..100).mapNotNull { view.accessibilityNodeProvider.createAccessibilityNodeInfo(it) }
+            .first { it.text==label }.actionList.map { it.label?.toString() }
+        assertTrue("Nhập đường về nhà" in actions("d"))
+        assertFalse("Nhập feedback" in actions("f"))
+        assertTrue("Nhập phải" in actions("p"))
+        val image=Bitmap.createBitmap(view.width,view.height,Bitmap.Config.ARGB_8888)
+        view.draw(Canvas(image));image.recycle()
+    }
+    @Test fun wordStripStaysHiddenWithFlickOffAndCjkCandidatesStillAppear() {
+        val view=create()
+        val editor=EditorPolicy(1)
+        val prefs=view.preferences.copy(options=dev.luma.keyboard.settings.TypingOptions())
+        fun has(label: String)=(0..100).any { view.accessibilityNodeProvider.createAccessibilityNodeInfo(it)?.text==label }
+        view.setCandidates(listOf("câu gợi ý"))
+        view.updateState(prefs,editor,false,false)
+        assertFalse(has("câu gợi ý"))
+        view.updateState(prefs.copy(language=dev.luma.keyboard.engine.InputLanguage.ENGLISH),editor,false,false)
+        assertFalse(has("câu gợi ý"))
+        view.updateState(prefs.copy(options=prefs.options.copy(flickWords=false)),editor,false,false)
+        assertFalse(has("câu gợi ý"))
+        view.updateState(prefs.copy(language=dev.luma.keyboard.engine.InputLanguage.CHINESE_PINYIN),editor,false,false)
+        assertTrue(has("câu gợi ý"))
+    }
+    @Test fun headerSwipeDismissesWithoutClickingAndLetterSwipeStillInputsASymbol() {
+        val view=create()
+        val options=dev.luma.keyboard.settings.TypingOptions(topToolbar=true,symbolHints=true)
+        fun configure(value: dev.luma.keyboard.settings.TypingOptions) =
+            view.updateState(view.preferences.copy(options=value),EditorPolicy(1),false,false)
+        configure(options)
+        var dismissals=0
+        val events=mutableListOf<String>()
+        view.onDismissRequested={dismissals++};view.onKey={events+=it}
+        view.setEditingState(true,true,true)
+        fun drag(x: Float,y: Float,dx: Float,dy: Float) {
+            event(view,MotionEvent.ACTION_DOWN,x,y)
+            event(view,MotionEvent.ACTION_MOVE,x+dx/2,y+dy/2)
+            event(view,MotionEvent.ACTION_UP,x+dx,y+dy)
+        }
+        val (undoX,undoY)=center(view,"Hoàn tác")
+        drag(undoX,undoY,0f,90f)
+        assertEquals(1,dismissals);assertTrue(events.isEmpty())
+        drag(undoX,undoY,90f,85f)
+        assertEquals(1,dismissals);assertTrue(events.isEmpty())
+        val (qX,qY)=center(view,"q")
+        drag(qX,qY,0f,90f)
+        assertEquals(1,dismissals);assertEquals(listOf("LITERAL:1"),events)
+        configure(options.copy(swipeToDismiss=false))
+        drag(undoX,undoY,0f,90f)
+        assertEquals(1,dismissals)
+        configure(options.copy(topToolbar=false))
+        drag(view.width/2f,5f,0f,90f)
+        assertEquals(2,dismissals)
+    }
+    @Test fun hintedSymbolsWorkWithTapHoldDownwardSwipeAndExplicitShift() {
+        val view=create()
+        val prefs=view.preferences.copy(options=view.preferences.options.copy(topToolbar=true,symbolHints=true))
+        view.updateState(prefs,EditorPolicy(1),true,false,secondarySymbols=false)
+        val keys=mutableListOf<String>();view.onKey={keys+=it}
+        val (tx,ty)=center(view,"t")
+        event(view,MotionEvent.ACTION_DOWN,tx,ty);event(view,MotionEvent.ACTION_UP,tx,ty+60)
+        view.updateState(prefs,EditorPolicy(1),true,false,secondarySymbols=true)
+        event(view,MotionEvent.ACTION_DOWN,tx,ty);event(view,MotionEvent.ACTION_UP,tx,ty+60)
+        val (dotX,dotY)=center(view,".")
+        event(view,MotionEvent.ACTION_DOWN,dotX,dotY);event(view,MotionEvent.ACTION_UP,dotX,dotY)
+        event(view,MotionEvent.ACTION_DOWN,dotX,dotY)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(450))
+        event(view,MotionEvent.ACTION_UP,dotX,dotY)
+        assertEquals(listOf("LITERAL:5","LITERAL:#",".","LITERAL:,"),keys)
+    }
+    @Test fun numberPageResizesWhenCjkChoicesDisappearAndNewEditorStartsWithLetters() {
+        val view=create()
+        view.updateState(view.preferences.copy(language=dev.luma.keyboard.engine.InputLanguage.CHINESE_PINYIN),EditorPolicy(1),false,false)
+        view.measure(View.MeasureSpec.makeMeasureSpec(786,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(1000,View.MeasureSpec.AT_MOST))
+        view.layout(0,0,view.measuredWidth,view.measuredHeight)
+        val originalHeight=view.height
+        val (x,y)=center(view,"?123");event(view,MotionEvent.ACTION_DOWN,x,y);event(view,MotionEvent.ACTION_UP,x,y)
         assertTrue(view.isLayoutRequested)
         view.measure(View.MeasureSpec.makeMeasureSpec(786,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(1000,View.MeasureSpec.AT_MOST))
         view.layout(0,0,view.measuredWidth,view.measuredHeight)
@@ -289,6 +509,7 @@ class KeyboardViewTest {
     }
     @Test fun candidatePagerUpdateKeepsHeldLetterHighlightedAndCommitsOriginalKey() {
         val view=create();val events=ArrayList<String>();view.onKey=events::add
+        view.updateState(view.preferences.copy(language=dev.luma.keyboard.engine.InputLanguage.CHINESE_PINYIN),EditorPolicy(1),false,false)
         view.setCandidates(listOf("one","two","three"))
         val (x,y)=center(view,"q");event(view,MotionEvent.ACTION_DOWN,x,y)
         view.setCandidates(listOf("a","b","c","d"))

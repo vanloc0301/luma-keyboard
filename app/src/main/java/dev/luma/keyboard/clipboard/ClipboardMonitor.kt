@@ -12,7 +12,8 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 /** Observes new copies only while the user enabled history and a non-sensitive editor is active. */
-class ClipboardMonitor(private val context: Context,private val history: ClipboardHistory,private val allowed: ()->Boolean) : AutoCloseable {
+class ClipboardMonitor(private val context: Context,private val history: ClipboardHistory,
+    private val onPrimaryClipChanged: ()->Unit,private val allowed: ()->Boolean) : AutoCloseable {
     private val scope=CoroutineScope(SupervisorJob()+Dispatchers.IO)
     private val mutex=Mutex()
     private val manager=context.getSystemService(ClipboardManager::class.java)
@@ -21,6 +22,7 @@ class ClipboardMonitor(private val context: Context,private val history: Clipboa
     private var since=System.currentTimeMillis()/1000
     private var lastImage=""
     private val listener=ClipboardManager.OnPrimaryClipChangedListener {
+        onPrimaryClipChanged()
         if(allowed()) {
             val clip=runCatching { manager.primaryClip }.getOrNull()
             if(clip!=null)scope.launch { mutex.withLock { if(allowed())runCatching { history.capture(clip) } } }
@@ -44,8 +46,9 @@ class ClipboardMonitor(private val context: Context,private val history: Clipboa
             } }
         }
     }
-    fun update(enabled: Boolean,captureScreenshots: Boolean) {
-        if(enabled!=listening) { if(enabled)manager.addPrimaryClipChangedListener(listener)else manager.removePrimaryClipChangedListener(listener);listening=enabled }
+    fun update(enabled: Boolean,captureScreenshots: Boolean,watchPaste: Boolean) {
+        val observe=enabled || watchPaste
+        if(observe!=listening) { if(observe)manager.addPrimaryClipChangedListener(listener)else manager.removePrimaryClipChangedListener(listener);listening=observe }
         val permission=if(Build.VERSION.SDK_INT>=33)Manifest.permission.READ_MEDIA_IMAGES else Manifest.permission.READ_EXTERNAL_STORAGE
         val imageAccess=ContextCompat.checkSelfPermission(context,permission)==PackageManager.PERMISSION_GRANTED || (Build.VERSION.SDK_INT>=34 && ContextCompat.checkSelfPermission(context,Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED)==PackageManager.PERMISSION_GRANTED)
         val capture=enabled && captureScreenshots && imageAccess

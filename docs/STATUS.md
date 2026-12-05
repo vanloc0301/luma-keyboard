@@ -3,9 +3,96 @@ Ngày2026-12-05. User vừa yêu cầu cài OPPO và đẩy source GitHub, khôn
 
 ## Nhánh tùy biến vuốt lên / 2026-12-06
 
-- Fork `vanloc0301/luma-keyboard` lấy mã nguồn 0.5.1 tại `87211ca`. Nhánh `main` cục bộ theo `upstream/main`. Thay đổi nằm trong working tree của `feature/flick-predictions`. Khi đã lưu thay đổi vào commit trên nhánh này, lấy cập nhật bằng `git fetch upstream` rồi `git merge upstream/main`.
+### Dịch trực tiếp trong bảng bàn phím
+
+- Lấy luồng chọn nguồn/đích và chèn văn bản từ tài liệu Samsung làm tham chiếu. iBBKey dùng ô gõ riêng, nút đảo chiều và bản xem trước tự cập nhật sau 350 ms. Bản xem trước tối đa hai dòng ở chế độ dọc và có thể chạm để mở đầy đủ. Chèn chỉ ghi bản dịch hiện tại, đồng thời giữ bản nháp nếu ứng dụng đích từ chối ghi.
+- Giữ Google ML Kit và tải gói theo yêu cầu như upstream. Văn bản không rời thiết bị và chỉ tải gói khi người dùng chọn. Đảo chiều sử dụng bản dịch có sẵn làm nguồn khi phù hợp và đổi bố cục gõ nếu được hỗ trợ. Không lưu lịch sử dịch hoặc tự gửi tin nhắn.
+- Android Emulator API 36 đã tải gói, hiển thị bản dịch trực tiếp Việt→Anh, đảo chiều, tắt Wi-Fi và dữ liệu, rồi dịch `good morning` thành `chào buổi sáng`. Ô đích giữ nguyên đến khi bấm **Chèn**, sau đó nhận đúng bản dịch. Ảnh ở `outputs/ibbkey-dich-truc-tiep.png`. Build APK debug, 135 kiểm thử JVM, 7 kiểm thử Android Emulator và lint 0 lỗi (47 cảnh báo). Chưa kiểm tra phiên bản này trên điện thoại thật hoặc benchmark chất lượng ngoài cặp Việt–Anh.
+
+### Icon Xóa và Viết hoa cao hơn
+
+- Tăng chiều cao phần hình của Xóa khoảng 16% và Viết hoa khoảng 16% trong Graphite, giữ chiều rộng và vùng chạm. Kiểm tra tỉ lệ bằng ảnh raster trong bộ JVM.
+- Build APK debug đạt, 134 kiểm thử JVM và lint 0 lỗi (47 cảnh báo). Ảnh Android Emulator API 36 ở `outputs/ibbkey-graphite-icon-cao-hon.png`. Chưa kiểm tra trên điện thoại thật.
+
+### Icon đặc của Graphite
+
+- Xóa có thân trắng đặc và dấu X tối. Emoji có mặt tròn trắng với mắt, miệng tối. Enter dùng mũi tam giác và thân ngang mảnh liền nét. Dấu cách dùng một nét ngang dài với hai đầu vuông thấp. Thay đổi chỉ ở phần vẽ của Graphite.
+- Build APK debug đạt, 134 kiểm thử JVM, 7 kiểm thử Android Emulator và lint 0 lỗi (47 cảnh báo). JVM kiểm tra phần tô của Xóa, dấu X, mặt cười và tỉ lệ Enter/Dấu cách. Đã xem ảnh Android Emulator API 36 tại `outputs/ibbkey-graphite-icon-trang.png`. Chưa kiểm tra trên điện thoại thật.
+
+### Icon thấp, khe mỏng và cân lại chiều cao Graphite
+
+- Vẽ lại Shift trắng đặc và thấp, Dấu cách nét thẳng, Enter thân ngang dài và Xóa viền thấp rộng. Mặt phím gần đen có viền chìm hơn, khe ngang mặc định hẹp hơn và vẫn giữ dải bạc giữa các hàng.
+- Với kích thước dọc mặc định, trước khi áp dụng hệ số chiều rộng, hàng chữ khoảng 49 dp, hàng đáy khoảng 46 dp và thanh công cụ khoảng 36 dp. Chiều cao Graphite của hàng đáy tăng khoảng 4 dp so với lần trước.
+- Build APK debug đạt, 134 kiểm thử JVM, 7 kiểm thử Android Emulator và lint 0 lỗi (47 cảnh báo). JVM kiểm tra tỉ lệ icon, phím Shift tô kín, chiều cao thanh công cụ và vùng chạm. Ảnh Android Emulator API 36 ở `outputs/ibbkey-graphite-khe-mong.png`. Chưa kiểm tra trên điện thoại thật.
+
+### Hạ độ sáng mặt phím Graphite
+
+- Hạ tông mặt phím về gần đen với chuyển sắc nhẹ, giảm độ sáng cạnh vát và giữ phản hồi sáng nhẹ khi nhấn. Kích thước phím và dải bạc giữa các hàng giữ từ bản trước.
+- Build APK debug đạt, 134 kiểm thử JVM và lint 0 lỗi (47 cảnh báo). Ảnh đối chiếu Android Emulator API 36 ở `outputs/ibbkey-graphite-toi.png`. Chưa kiểm tra trên điện thoại thật.
+
+### Graphite có mặt phím nổi và hàng đáy gọn
+
+- Mặt phím có cạnh trên bắt sáng, nền xám chuyển sắc và chân phím tối. Khi nhấn, mặt phím hạ xuống gần chân. Graphite thu hàng chữ khoảng 7% và hàng đáy khoảng 22% so với cấu hình trước đó. Với mặc định dọc, hàng chữ và hàng đáy lần lượt khoảng 50 dp và 42 dp trước khi áp dụng hệ số theo chiều rộng màn hình. Kích thước trong Cài đặt vẫn điều chỉnh được.
+- Build APK debug đạt, 134 kiểm thử JVM, 7 kiểm thử Android Emulator và lint 0 lỗi (47 cảnh báo). Kiểm tra chiều cao, vùng chạm Dấu cách/Enter và vuốt gợi ý. Ảnh Android Emulator API 36 ở `outputs/ibbkey-graphite-3d-gon.png`. Chưa kiểm tra trên điện thoại thật.
+
+### Mặt phím Graphite có viền
+
+- Mỗi phím Graphite có mặt xám than chuyển sắc nhẹ, viền mảnh và khe tối phân cách. Mặt phím sáng hơn khi nhấn. Giữ dải bạc giữa các hàng và kéo dài nét ngang của biểu tượng Dấu cách và Enter mà không đổi vùng chạm.
+- Build APK debug đạt, 134 kiểm thử JVM, 7 kiểm thử Android Emulator và lint 0 lỗi (47 cảnh báo). Kiểm tra tương phản giữa mặt phím và khe, phản hồi nhấn, chiều dài icon và cử chỉ vuốt. Ảnh Android Emulator API 36 ở `outputs/ibbkey-graphite-vien-phim.png`. Chưa kiểm tra trên điện thoại thật.
+
+### Dải kim loại và gợi ý hai tông
+
+- Graphite dùng dải bạc hẹp có cạnh sáng và bóng dưới giữa các hàng phím. Font phím dùng sans-serif-medium của Android. Vẽ mới biểu tượng Dấu cách, Enter, Xóa và Emoji cho Graphite. Phím chuyển khỏi bảng chữ hiện `?123` trên cả Graphite và giao diện mặc định.
+- Nhãn gợi ý phân biệt phần khớp chính xác với chữ đã gõ và phần còn lại. Chuẩn hóa Unicode trước khi so khớp dấu tiếng Việt. Khi vuốt, phần còn lại sáng dần và cả nhãn bay lên. Nếu hai gợi ý trùng phím tiếp theo, có thể đặt ứng viên sau trên một phím còn trống trong phần chưa gõ.
+- Đã đối chiếu [video Z10](https://www.youtube.com/watch?v=sXaINzhzARQ), chụp giao diện đang gõ `See you th` trong `outputs/ibbkey-graphite-vien-kim-loai.png` và xác nhận vuốt chèn `See you there ` trên Android Emulator API 36. Build APK debug đạt, 134 kiểm thử JVM, 7 kiểm thử Android Emulator và lint 0 lỗi (47 cảnh báo). Chưa kiểm tra trên điện thoại thật.
+
+### Graphite phẳng theo ảnh đối chiếu
+
+- **Chủ đề → Graphite** chuyển sang nền gần đen liền, phím không có mặt nổi ở trạng thái nghỉ, vạch ngang mảnh và chữ phím in hoa. Nhãn gợi ý xám trung tính với viền tối mảnh. Bỏ gờ ánh kim, tông kem và màu nền riêng của Enter. Vùng chạm, quy tắc viết hoa, vị trí gợi ý và cử chỉ vuốt vẫn dùng luồng hiện hành.
+- Build APK debug đạt, 133 kiểm thử JVM, 7 kiểm thử Android Emulator API 36 với Graphite và lint 0 lỗi (47 cảnh báo). Kiểm tra màu nền và phản hồi nhấn trong bài JVM, chọn Graphite bằng Cài đặt và chụp phần bàn phím ở `outputs/ibbkey-graphite-phang.png`. Chưa kiểm tra giao diện trên điện thoại thật.
+
+### Chuyển động gợi ý và chủ đề Graphite
+
+- Gợi ý có viền tương phản, giữ nguyên chữ có dấu và toàn bộ cụm. Nhãn bắt đầu chuyển động ngay từ vị trí đang hiện, theo ngón tay sau ngưỡng chạm, rồi tiếp tục bay lên và mờ dần theo tốc độ vuốt. Từ chỉ được chèn khi nhả một cử chỉ hợp lệ. Luồng vẽ dùng lại số đo nhãn và tôn trọng tùy chọn tắt hoạt ảnh của Android đối với phần bay sau khi nhả.
+- **Chủ đề → Graphite** thêm giao diện tối tự vẽ, lấy cảm hứng từ hàng phím có đường gờ của BlackBerry. Nền than chì, đường gờ xám, nhãn màu kem và phím Enter nâu đồng. Lựa chọn Sáng/Tối/Tự động giữ cách lưu cũ và Graphite không đổi vị trí phím.
+- Tiếng Việt và tiếng Anh ưu tiên cụm hai từ khi có nhiều lựa chọn trong cùng ngữ cảnh. Cụm 3–5 từ chỉ dùng ngữ cảnh khớp trong dữ liệu đi kèm hoặc chuỗi cặp từ đã học lặp lại đủ mạnh. Ưu tiên nhãn ngắn và dùng chữ đầu của từ kế tiếp làm điểm vuốt nếu từ đầu cụm đã được gõ hết. Học từ và tự sửa vẫn chạy trên máy.
+- Đối chiếu [demo Z10](https://www.youtube.com/watch?v=IWxlp6jPLFc) và APK người dùng gửi (`com.ovehbe.keyboard`, 4.1904.3.16701). APK có từ điển `.ldb` XT9 Việt/Anh, `FlickSuggestionView` riêng, tùy chọn `dynamic_learning`, và cầu JNI `NuanceSDK` cho bộ đệm ngữ cảnh, danh sách ứng viên và học từ. Không suy ra được trọng số dự đoán hay thông số chuyển động chính xác của BlackBerry từ phân tích này.
+- Build APK debug, 133 kiểm thử JVM, 7 kiểm thử Android Emulator API 36, lint 0 lỗi (47 cảnh báo). Đã kiểm tra và chụp giao diện Graphite ở `outputs/ibbkey-graphite.png`, quay thao tác vuốt chèn “đường về nhà” ở `outputs/ibbkey-graphite-flick.mp4`. Chưa đo độ mượt trên điện thoại thật hay benchmark độ chính xác với Laban Key. Thay đổi vẫn ở working tree của `feature/flick-predictions`.
+
+### Thanh công cụ, vuốt đóng và tự sửa tiếng Việt
+
+- Thanh công cụ phía trên mặc định bật. Bên trái lần lượt là Hoàn tác, Làm lại, Sao chép, Dán với icon vẽ lại theo ảnh tham khảo. Bỏ dải gợi ý từ và tùy chọn tương ứng, kể cả khi tắt vuốt lên. Hàng chuyển đổi chữ Trung/Nhật vẫn khả dụng theo bộ gõ.
+- **Vuốt xuống để đóng bàn phím** mặc định bật. Cử chỉ bắt đầu ở thanh trên hoặc tay nắm mỏng khi tắt thanh công cụ. Cử chỉ hủy thao tác của nút lúc bắt đầu kéo và không tranh với vuốt ký hiệu từ phím chữ. Nút ẩn trong thanh điều hướng vẫn do hệ thống Android quản lý.
+- **Học từ đã gõ** mặc định bật nếu chưa có lựa chọn, giữ cấu hình đã tắt. Thống kê từ/cặp từ chỉ nằm trên máy và hỗ trợ gợi ý vuốt lên lẫn xếp hạng lỗi tiếng Việt. Khi bật **Tự động sửa**, chỉ thay từ lúc đủ tín hiệu từ chính tả và ngữ cảnh, giữ từ hợp lệ hoặc hay dùng. Nhấn Xóa ngay sau khi tự sửa để lấy lại chữ gốc.
+- Build APK debug đạt, 131 bài JVM, 7 bài Android Emulator API 36 và lint 0 lỗi (47 cảnh báo). Kiểm tra vuốt từ Hoàn tác đóng bàn phím mà không kích hoạt nút, cùng luồng sửa theo từ đã học và hoàn nguyên. Ảnh kiểm tra ở `outputs/ibbkey-toolbar-vuot-dong.png`. Chưa thử trên điện thoại thật hoặc đo với Laban Key. Thay đổi hiện ở working tree của `feature/flick-predictions`.
+
+### Các mốc trước đó của nhánh tùy biến
+
+- Fork `vanloc0301/luma-keyboard` lấy mã nguồn 0.5.1 tại `87211ca`. Nhánh `main` cục bộ theo `upstream/main`. Bản vuốt lên đã đẩy lên fork qua nhánh `feature/flick-predictions` tại `1d4cb2e`. Có thể lấy cập nhật của tác giả bằng `git fetch upstream` rồi `git merge upstream/main` trên nhánh tùy biến sau khi lưu thay đổi cục bộ.
 - Bật trong **Chỉnh sửa và đề xuất → Vuốt lên để nhập từ** với **Đề xuất từ** đang bật. Nhãn gợi ý nằm trên phím chữ. Khi vuốt, nhãn theo chuyển động dọc rồi mờ dần lúc chèn. Dự đoán dùng từ điển và 169 mục ngữ cảnh biên soạn cục bộ, kèm thống kê cá nhân nếu đã bật học. Tính năng bỏ qua các trường mật khẩu, email, URL, chế độ riêng tư và trường yêu cầu tắt gợi ý.
 - Build APK debug, 123 kiểm thử JVM, lint 0 lỗi và hai kiểm thử trên Android Emulator. Đã xác nhận vuốt tiếp từ sau dấu cách, thay tiền tố đang gõ và Telex thông thường. Chưa có số liệu độ mượt trên điện thoại thật hay so sánh độ chính xác trực tiếp với Laban Key.
+
+### Toolbar, ký hiệu và học từ
+
+- **Lựa chọn ưu tiên → Thanh công cụ phía trên** đưa Sao chép, Dán, Hoàn tác, Làm lại về bên trái và ngôn ngữ, dịch, giọng nói, clipboard, emoji về bên phải. Sao chép dùng trạng thái vùng chọn. Dán theo clipboard hệ thống và độc lập với lịch sử clipboard. Hoàn tác/Làm lại dùng lịch sử của ô nhập Android. Bố cục này có `@` và phím `.` cạnh Enter, giữ phím `.` để nhập `,`.
+- **Lựa chọn ưu tiên → Hiện ký hiệu trên phím** dùng vị trí của hai lớp số và ký hiệu. Giữ phím hoặc vuốt xuống chọn ký hiệu, Shift thủ công đổi lớp. Vuốt lên vẫn chọn từ. Hai tùy chọn bố cục mặc định tắt.
+- Dải gợi ý Việt dùng tối đa hai từ trước, có 68 mục bổ sung theo cặp từ và lùi về dữ liệu một từ. Khi đã bật học cục bộ, chuỗi từ chủ động chọn bằng vuốt lên hoặc trên dải gợi ý xác nhận dữ liệu học giống luồng gõ chữ. Chỉ lưu thống kê từ và cặp từ, bỏ qua vùng nhập nhạy cảm.
+- APK debug và lint đạt (0 lỗi), 125 bài JVM và 4 bài Android Emulator đạt. Native xác nhận Sao chép/Dán khi tắt lịch sử clipboard, hoàn tác/làm lại trong EditText, vuốt lên thay tiền tố và ghi nhận cặp `hẹn → gặp` sau hai lần nhập. Kiểm tra bổ sung bằng cử chỉ thật trong emulator chèn đúng `@5#,`. Chưa kiểm tra trên máy thật hoặc so sánh trực tiếp với Laban Key. Các thay đổi bổ sung này hiện ở working tree.
+
+### Gợi ý theo cụm từ và toolbar tinh gọn
+
+- **Vuốt lên để nhập từ** mặc định bật khi chưa có lựa chọn đã lưu. Với ô văn bản hỗ trợ gợi ý Việt/Anh, chế độ vuốt tự ẩn dải gợi ý. Tắt vuốt sẽ dùng lại tùy chọn dải gợi ý của Luma. Chọn chữ Trung/Nhật và dải chuyển đổi trong bảng dịch vẫn hoạt động theo chế độ tương ứng.
+- Khi có hai hoặc ba từ trước con trỏ, bộ dự đoán tra cụm theo ngữ cảnh dài nhất và khớp tiền tố đang gõ. Dữ liệu đi kèm gồm 87 ngữ cảnh cụm từ Việt và 63 ngữ cảnh Anh. Nếu đã bật học cục bộ, các cặp từ liên tiếp được dùng để dựng đoạn tiếp nối từ những lựa chọn lặp lại đủ mạnh. Dữ liệu lưu vẫn là thống kê từ/cặp từ. Nhãn trên phím rút gọn, bản xem khi kéo hiển thị cả cụm. Xác nhận lại ngữ cảnh hiện hành trước khi chèn.
+- Toolbar bỏ nút ngôn ngữ. Nhóm phải theo thứ tự Dịch, Emoji, Clipboard và Voice. Đổi ngôn ngữ bằng vuốt ngang phím cách khi bật tùy chọn đổi ngôn ngữ. Hàng phím dưới mặc định Emoji, có công tắc thay bằng `@` và tự dùng `@` trong ô email.
+- Build APK debug, lint 0 lỗi, 128 bài JVM và 5 bài Android Emulator đạt. Kiểm tra vuốt thay tiền tố của cụm Việt/Anh, giữ phần đầu câu và khôi phục dải gợi ý khi tắt chế độ vuốt. Chưa so sánh độ chính xác trực tiếp với Laban Key hoặc đo độ trễ trên điện thoại thật. Thay đổi mới nằm trong working tree của `feature/flick-predictions`.
+
+### iBBKey và nhãn cụm từ đầy đủ
+
+- Repo [vanloc0301/iBBKey](https://github.com/vanloc0301/iBBKey) đã tạo ở chế độ private và thêm remote `ibbkey`. Repo mới hiện trống. Nhánh `main` cục bộ tiếp tục theo `upstream/main` và thay đổi mới đang ở working tree của `feature/flick-predictions`.
+- iBBKey dùng bộ xếp hạng riêng cho vuốt lên. Tra cứu tiền tố, lui về ngữ cảnh ngắn hơn, ưu tiên dấu đã gõ và dùng tần suất từ/cặp từ sau khi bật học. Đã đưa `WordSuggestions` và lớp `ContextSuggestions` về mã upstream. Điểm tích hợp nằm ở luồng đọc văn bản, trả nhãn và chèn tại IME. Công tắc **Đề xuất từ** gốc đã bỏ khỏi cài đặt, còn **Dải gợi ý** cho trường hợp dùng chế độ truyền thống.
+- Nhãn đầy đủ được bố trí qua nhiều phím khi cần. Nhãn điểm thấp hơn nhường chỗ khi bị chồng. Dấu nhỏ dưới cụm chỉ phím bắt đầu vuốt. Emoji chỉ còn ở hàng dưới. Khi dùng `@` thay Emoji, giữ `@` ở ô văn bản thường để mở Emoji. Dán dùng hình clipboard giấy. Lịch sử clipboard dùng biểu tượng đồng hồ.
+- Phân tích tĩnh gói Laban Key 26.09.01 do người dùng cung cấp. Hai từ điển Việt/Anh có magic `9bc13afe`, định dạng v2 của LatinIME. `Suggest.h` tạo ngữ cảnh từ trước đó, truyền thông tin vùng chạm và có nhánh lấy gợi ý từ từ điển lịch sử. Điểm vào JNI có gợi ý và đọc/ghi n-gram. Bằng chứng `ev_cefbc3a16b8f644d4932aadb156bbaf23090290c6f457fd99190cb8e3ced6885` (Suggest.h) và `ev_d6811f620c2474a1727f67c402a1b1674163321870c940e3c8a1d35c7a7da3b9` (BinaryDictionary). Trọng số native đầy đủ và độ chính xác tương đối chưa được kiểm chứng.
+- Build APK debug và lint 0 lỗi. 129 bài JVM và 5 bài Android Emulator đạt. Thử vuốt chèn cụm Việt/Anh với cờ `suggestWords=false` cũ. Ảnh bản chạy nằm ở `outputs/ibbkey-goi-y-day-du.png`. Chưa kiểm thử trên điện thoại thật.
 
 ## Giai đoạn hiện tại / Đã làm
 - User yêu cầu lần lượt bộ gõ→học/gợiý→kích thước→dịch; sau đó chê bố cục dịch lớn và yêu cầu Space theo ngôn ngữ. Đã triển khai, build/test và cài Redmi.

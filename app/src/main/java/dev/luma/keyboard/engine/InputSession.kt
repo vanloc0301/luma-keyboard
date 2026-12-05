@@ -125,5 +125,10 @@ class InputSession(private val port: EditorPort) {
     fun move(direction: Int) { finish();mayReopen=true; lastSpaceAt = 0;punctuationSpace=false; port.moveCursor(direction); refreshCaps() }
     fun enter() { finish(); lastSpaceAt = 0;punctuationSpace=false; port.enter(); refreshCaps() }
     fun insertEmoji(emoji: String) { finish(); lastSpaceAt = 0;punctuationSpace=false; if (!policy.password && !policy.numeric) port.commit(emoji) }
-    fun insertLiteral(text: String) { finish(); lastSpaceAt = 0;punctuationSpace=false; port.commit(text); if(!capsLock) shifted=false }
+    fun insertLiteral(text: String): Boolean {
+        finish();lastSpaceAt=0;punctuationSpace=false
+        val inserted=port.commit(text)
+        if(!capsLock)shifted=false
+        return inserted
+    }
 }

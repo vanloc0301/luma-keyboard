@@ -22,6 +22,7 @@ enum class InputLanguage(val label: String,val tag: String,val shortLabel: Strin
     HEBREW("עברית","he","עברית");
 
     val vietnamese get() = this==TELEX || this==VNI
+    val supportsFlickWords get() = vietnamese || this==ENGLISH
     val kana get() = this==JAPANESE_HIRAGANA || this==JAPANESE_KATAKANA
     val spaceLabel get()=when(this) {
         TELEX,VNI->"dấu cách";ENGLISH->"space";CHINESE_PINYIN->"空格";JAPANESE_HIRAGANA,JAPANESE_KATAKANA->"空白"

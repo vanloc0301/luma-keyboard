@@ -32,7 +32,7 @@ class KeyboardSizingTest {
             view.layout(0,0,view.measuredWidth,view.measuredHeight)
             val bitmap=Bitmap.createBitmap(width,view.height,Bitmap.Config.ARGB_8888);view.draw(Canvas(bitmap));bitmap.recycle()
             val nodes=(0..120).mapNotNull {view.accessibilityNodeProvider.createAccessibilityNodeInfo(it)}.filter {it.text!=null}.map {it.text.toString() to Rect().apply {it.getBoundsInScreen(this)}}
-            assertTrue(nodes.any {it.first=="Đổi ngôn ngữ"});assertTrue(nodes.any {it.first=="Nhập bằng giọng nói"})
+            assertTrue(nodes.any {it.first=="Hoàn tác"});assertTrue(nodes.any {it.first=="Nhập bằng giọng nói"})
             assertTrue(nodes.all {(_,b)->b.left>=0 && b.right<=width && b.top>=0 && b.bottom<=view.height})
             for(i in nodes.indices)for(j in i+1 until nodes.size)assertFalse("Overlapping ${nodes[i].first}/${nodes[j].first}",Rect.intersects(nodes[i].second,nodes[j].second))
         }

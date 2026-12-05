@@ -39,6 +39,11 @@ class SettingsAndEmojiTest {
         val o=TypingOptions(numberRow=true,passwordNumberRow=true,emojiKey=false,languageKey=false,commaKey=true,periodKey=true,font="Serif",systemFontSize=false,fontSize=120,emojiSize=130,suggestionStrip=false,autoSpacePunctuation=true,apostropheReturn=false,longPressSymbols=true,flickSymbols=true,flickThreshold=36,soundVolume=70,longPressDelay=300,capsLock=false,deleteGlideWord=false)
         assertEquals(o,OptionsCodec.decode(OptionsCodec.encode(o)))
         assertEquals(TypingOptions(),OptionsCodec.decode("broken"))
+        assertTrue(OptionsCodec.decode("{}").flickWords)
+        assertFalse(OptionsCodec.decode("{\"flickWords\":false}").flickWords)
+        assertTrue(OptionsCodec.decode("{}").topToolbar)
+        assertTrue(OptionsCodec.decode("{}").swipeToDismiss)
+        assertFalse(OptionsCodec.decode("{\"topToolbar\":false}").topToolbar)
         val clamped=OptionsCodec.decode("{\"fontSize\":9999,\"longPressDelay\":-5,\"font\":\"bad\"}")
         assertEquals(140,clamped.fontSize);assertEquals(200,clamped.longPressDelay);assertEquals("Inter",clamped.font)
     }

@@ -21,13 +21,13 @@ class LearningStore(context: Context) {
     private val epoch=longPreferencesKey("epoch")
     private val words=stringPreferencesKey("words")
     private val pairs=stringPreferencesKey("pairs")
-    val state=data.data.catch {if(it is IOException)emit(emptyPreferences())else throw it}.map {decode(it)}.flowOn(Dispatchers.Default)
+    val state=data.data.catch {if(it is IOException)emit(preferencesOf(enabled to false))else throw it}.map {decode(it)}.flowOn(Dispatchers.Default)
     suspend fun setEnabled(value: Boolean) {data.edit {it[enabled]=value;it[epoch]=(it[epoch] ?: 0)+1}}
     suspend fun clear() {data.edit {it.remove(words);it.remove(pairs);it[epoch]=(it[epoch] ?: 0)+1}}
     suspend fun record(language: String,word: String,previous: String?,expectedEpoch: Long)=recordBatch(listOf(LearningEvent(language,word,previous,expectedEpoch)))
     suspend fun recordBatch(events: List<LearningEvent>) {
         data.edit {p ->
-            if(p[enabled]!=true)return@edit
+            if(p[enabled]==false)return@edit
             val current=p[epoch] ?: 0
             val accepted=events.take(128).filter {it.epoch==current}
             if(accepted.isEmpty())return@edit
@@ -45,6 +45,6 @@ class LearningStore(context: Context) {
             val r=a.getJSONArray(i);val prior=TypingMemory.cleanWord(r.getString(1)) ?: return@mapNotNull null
             val word=TypingMemory.cleanWord(r.getString(2)) ?: return@mapNotNull null
             LearnedPair(r.getString(0),prior,word,r.getInt(3).coerceIn(1,1000))}}.getOrDefault(emptyList())
-        return LearningState(p[enabled] ?: false,p[epoch] ?: 0,TypingMemory(w,b))
+        return LearningState(p[enabled] ?: true,p[epoch] ?: 0,TypingMemory(w,b))
     }
 }

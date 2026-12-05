@@ -14,7 +14,7 @@ import org.robolectric.RuntimeEnvironment
 class TypingMemoryTest {
     @Test fun modelNormalizesFiltersAndBounds() {
         var memory=TypingMemory()
-        listOf("abc123","a@b.com","https://abc.vn","hai từ","a","địt").forEach {memory=memory.record("vi",it,"xin")}
+        listOf("abc123","a@b.com","https://abc.vn","hai từ","x","địt").forEach {memory=memory.record("vi",it,"xin")}
         assertTrue(memory.words.isEmpty());assertTrue(memory.pairs.isEmpty())
         memory=memory.record("vi","CHÀO","Xin").record("vi","chào","xin").record("en","chào",null)
         assertEquals(2,memory.words.first().count);assertEquals("chào",memory.words.first().word)
@@ -27,9 +27,9 @@ class TypingMemoryTest {
         }
         assertFalse(TypingMemory.allowed(false,EditorPolicy(1),InputLanguage.TELEX))
         assertTrue(TypingMemory.allowed(true,EditorPolicy(1),InputLanguage.TELEX))
-        val context=LearningContext();context.boundary("chào");context.reset();assertNull(context.nextTypedWord())
-        context.boundary("xin");assertEquals("xin",context.nextTypedWord()?.first)
-        context.boundary("chào");assertEquals("xin",context.nextTypedWord()?.second)
+        val context=LearningContext();context.boundary("chào");context.reset();assertNull(context.confirmPending())
+        context.boundary("xin");assertEquals("xin",context.confirmPending()?.first)
+        context.boundary("chào");assertEquals("xin",context.confirmPending()?.second)
     }
     @Test fun accentCompletionLocalRankingAndLanguageIsolation() {
         val advisor=ContextSuggestions(listOf(LexiconWord("chào",6f),LexiconWord("cháu",5f),LexiconWord("châu",4f),LexiconWord("bạn",6f),LexiconWord("mai",3f)))
@@ -47,7 +47,9 @@ class TypingMemoryTest {
         assertEquals("CH",values.first())
     }
     @Test fun storeOptInSurvivesReloadAndClearRejectsStaleWrites()=runBlocking {
-        val store=LearningStore(RuntimeEnvironment.getApplication());store.setEnabled(false);store.clear()
+        val store=LearningStore(RuntimeEnvironment.getApplication())
+        assertTrue(store.state.first().enabled)
+        store.setEnabled(false);store.clear()
         var state=store.state.first();store.record("vi","chào","xin",state.epoch)
         assertTrue(store.state.first().memory.words.isEmpty())
         store.setEnabled(true);state=store.state.first();store.record("vi","chào","xin",state.epoch)

@@ -1,6 +1,7 @@
 package dev.luma.keyboard.settings
 
 import android.content.Context
+import android.content.res.Configuration
 import androidx.datastore.preferences.core.*
 import androidx.datastore.preferences.preferencesDataStore
 import dev.luma.keyboard.engine.InputLanguage
@@ -11,7 +12,15 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
 
 private val Context.keyboardStore by preferencesDataStore(name = "keyboard_settings")
-enum class KeyboardTheme { SYSTEM, LIGHT, DARK }
+enum class KeyboardTheme(val label: String) {
+    SYSTEM("Tự động"), LIGHT("Sáng"), DARK("Tối"), GRAPHITE("Graphite · cảm hứng BlackBerry");
+
+    fun isDark(uiMode: Int): Boolean = when (this) {
+        LIGHT -> false
+        DARK, GRAPHITE -> true
+        SYSTEM -> (uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+    }
+}
 enum class OneHand { OFF, LEFT, RIGHT }
 
 data class KeyboardPreferences(
@@ -112,6 +121,8 @@ internal object OptionsCodec {
         put("autoCorrection",o.autoCorrection);put("checkSpelling",o.checkSpelling);put("checkGrammar",o.checkGrammar);put("blockOffensive",o.blockOffensive);put("suggestWords",o.suggestWords)
         put("clipboardEnabled",o.clipboardEnabled);put("clipboardSuggestions",o.clipboardSuggestions);put("clipboardEntities",o.clipboardEntities);put("clipboardScreenshots",o.clipboardScreenshots)
         put("voiceEnabled",o.voiceEnabled);put("smartTouch",o.smartTouch);put("flickWords",o.flickWords)
+        put("topToolbar",o.topToolbar);put("symbolHints",o.symbolHints);put("atKeyInsteadOfEmoji",o.atKeyInsteadOfEmoji)
+        put("swipeToDismiss",o.swipeToDismiss)
     }.toString()
     fun decode(raw: String?): TypingOptions=runCatching {
         val j=JSONObject(raw ?: "{}");val d=TypingOptions()
@@ -120,5 +131,5 @@ internal object OptionsCodec {
             j.optBoolean("systemFontSize",true),j.optInt("fontSize",100).coerceIn(80,140),j.optInt("emojiSize",100).coerceIn(80,150),j.optBoolean("suggestionStrip",true),
             j.optBoolean("autoSpacePunctuation",false),j.optBoolean("apostropheReturn",true),j.optBoolean("longPressSymbols",false),j.optBoolean("flickSymbols",false),
             j.optInt("flickThreshold",24).coerceIn(12,48),j.optInt("soundVolume",25).coerceIn(0,100),j.optInt("longPressDelay",420).coerceIn(200,800),j.optBoolean("capsLock",true),j.optBoolean("deleteGlideWord",true),j.optBoolean("autoCorrection",false),j.optBoolean("checkSpelling",false),j.optBoolean("checkGrammar",false),j.optBoolean("blockOffensive",true),j.optBoolean("suggestWords",true))
-    }.map { o -> val j=JSONObject(raw ?: "{}");o.copy(clipboardEnabled=j.optBoolean("clipboardEnabled",false),clipboardSuggestions=j.optBoolean("clipboardSuggestions",true),clipboardEntities=j.optBoolean("clipboardEntities",true),clipboardScreenshots=j.optBoolean("clipboardScreenshots",false),voiceEnabled=j.optBoolean("voiceEnabled",true),smartTouch=j.optBoolean("smartTouch",true),flickWords=j.optBoolean("flickWords",false)) }.getOrDefault(TypingOptions())
+    }.map { o -> val j=JSONObject(raw ?: "{}");o.copy(clipboardEnabled=j.optBoolean("clipboardEnabled",false),clipboardSuggestions=j.optBoolean("clipboardSuggestions",true),clipboardEntities=j.optBoolean("clipboardEntities",true),clipboardScreenshots=j.optBoolean("clipboardScreenshots",false),voiceEnabled=j.optBoolean("voiceEnabled",true),smartTouch=j.optBoolean("smartTouch",true),flickWords=j.optBoolean("flickWords",o.flickWords),topToolbar=j.optBoolean("topToolbar",o.topToolbar),symbolHints=j.optBoolean("symbolHints",false),atKeyInsteadOfEmoji=j.optBoolean("atKeyInsteadOfEmoji",false),swipeToDismiss=j.optBoolean("swipeToDismiss",o.swipeToDismiss)) }.getOrDefault(TypingOptions())
 }
