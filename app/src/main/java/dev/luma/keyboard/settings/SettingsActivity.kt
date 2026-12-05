@@ -186,8 +186,10 @@ class SettingsActivity : ComponentActivity() {
                             Group("ĐỀ XUẤT") {
                                 Toggle("Đề xuất từ",o.suggestWords) { scope.launch { store.save(prefs.copy(options=o.copy(suggestWords=it))) } };Separator()
                                 Toggle("Dải gợi ý",o.suggestionStrip) { scope.launch { store.save(prefs.copy(options=o.copy(suggestionStrip=it))) } };Separator()
+                                Toggle("Vuốt lên để nhập từ",o.flickWords) { scope.launch { store.save(prefs.copy(options=o.copy(flickWords=it))) } };Separator()
                                 Toggle("Ẩn từ phản cảm phổ biến",o.blockOffensive) { scope.launch { store.save(prefs.copy(options=o.copy(blockOffensive=it))) } }
                             }
+                            Footnote("Khi gõ tiếng Việt, vuốt lên từ phím có nhãn gợi ý để chèn từ và dấu cách. Đề xuất từ cần được bật.")
                         } else if(screen==11) {
                             DictionarySettings(prefs.language.glideTag ?: prefs.language.tag.substringBefore('-'))
                         } else if(screen==12) {

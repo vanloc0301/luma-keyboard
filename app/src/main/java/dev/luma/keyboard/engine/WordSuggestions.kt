@@ -5,7 +5,12 @@ import kotlin.math.abs
 import kotlin.math.min
 
 data class PersonalWord(val id: String,val word: String,val shortcut: String="",val language: String="vi")
-data class WordAdvice(val words: List<String>,val correction: String?=null,val misspelled: Boolean=false)
+data class WordAdvice(
+    val words: List<String>,
+    val correction: String?=null,
+    val misspelled: Boolean=false,
+    val flickWords: List<FlickWord> = emptyList()
+)
 
 /** Immutable indexes keep completion/correction bounded; no implicit learning or per-query corpus sorting. */
 class WordSuggestions(words: List<LexiconWord>) {

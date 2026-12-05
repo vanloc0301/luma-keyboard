@@ -7,6 +7,7 @@ import android.os.Looper
 import android.view.MotionEvent
 import android.view.View
 import dev.luma.keyboard.engine.EditorPolicy
+import dev.luma.keyboard.engine.FlickWord
 import dev.luma.keyboard.settings.KeyboardPreferences
 import dev.luma.keyboard.settings.KeyboardTheme
 import dev.luma.keyboard.settings.OneHand
@@ -176,6 +177,43 @@ class KeyboardViewTest {
         gesture();assertEquals(1,strokes.size);assertTrue(keys.isEmpty())
         view.updateState(KeyboardPreferences(),EditorPolicy(0x81),false,false)
         gesture();assertEquals(1,strokes.size)
+    }
+    @Test fun upwardWordFlickKeepsTapAndDownwardSymbolAndRejectsStalePrediction() {
+        val view=create()
+        view.updateState(view.preferences.copy(options=view.preferences.options.copy(flickWords=true,flickSymbols=true)),view.policy,false,false)
+        val suggestion=FlickWord('t',"tôi")
+        val words=mutableListOf<FlickWord>()
+        val keys=mutableListOf<String>()
+        view.onFlickWord={words+=it;true}
+        view.onKey={keys+=it}
+        view.setFlickWords(listOf(suggestion))
+        val (x,y)=center(view,"t")
+        event(view,MotionEvent.ACTION_DOWN,x,y);event(view,MotionEvent.ACTION_UP,x,y)
+        event(view,MotionEvent.ACTION_DOWN,x,y);event(view,MotionEvent.ACTION_UP,x,y-60)
+        event(view,MotionEvent.ACTION_DOWN,x,y);event(view,MotionEvent.ACTION_MOVE,x,y+65);event(view,MotionEvent.ACTION_UP,x,y+65)
+        event(view,MotionEvent.ACTION_DOWN,x,y);event(view,MotionEvent.ACTION_MOVE,x,y-60)
+        view.setFlickWords(listOf(FlickWord('t',"thôi")))
+        event(view,MotionEvent.ACTION_UP,x,y-65)
+        assertEquals(listOf(suggestion),words)
+        assertEquals(listOf("t","LITERAL:"+dev.luma.keyboard.ui.KeyboardLayout.symbolFor("t")),keys)
+    }
+    @Test fun wordFlickCancelsOnReturnAndIsUnavailableInPrivateEditor() {
+        val view=create()
+        val prefs=view.preferences.copy(options=view.preferences.options.copy(flickWords=true))
+        view.updateState(prefs,view.policy,false,false)
+        view.setFlickWords(listOf(FlickWord('t',"tôi")))
+        val words=mutableListOf<FlickWord>()
+        val keys=mutableListOf<String>()
+        view.onFlickWord={words+=it;true};view.onKey={keys+=it}
+        val (x,y)=center(view,"t")
+        event(view,MotionEvent.ACTION_DOWN,x,y)
+        event(view,MotionEvent.ACTION_MOVE,x,y-60)
+        event(view,MotionEvent.ACTION_UP,x,y)
+        assertTrue(words.isEmpty() && keys.isEmpty())
+        view.updateState(prefs,EditorPolicy(1,0x1000000),false,false)
+        event(view,MotionEvent.ACTION_DOWN,x,y)
+        event(view,MotionEvent.ACTION_UP,x,y-60)
+        assertTrue(words.isEmpty());assertEquals(listOf("t"),keys)
     }
     @Test fun numberPageResizesWhenCandidateStripDisappearsAndNewEditorStartsWithLetters() {
         val view=create();val originalHeight=view.height

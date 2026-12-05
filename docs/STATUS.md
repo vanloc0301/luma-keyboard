@@ -1,6 +1,12 @@
 # Luma0.5.1/code14 — đã cài release trên Redmi và OPPO
 Ngày2026-12-05. User vừa yêu cầu cài OPPO và đẩy source GitHub, không tạo Release. OPPO đã cài xong, source đang rà soát trước commit/push; latest binary vẫn v0.4.1.
 
+## Nhánh tùy biến vuốt lên / 2026-12-06
+
+- Fork `vanloc0301/luma-keyboard` lấy mã nguồn 0.5.1 tại `87211ca`. Nhánh `main` cục bộ theo `upstream/main`. Thay đổi nằm trong working tree của `feature/flick-predictions`. Khi đã lưu thay đổi vào commit trên nhánh này, lấy cập nhật bằng `git fetch upstream` rồi `git merge upstream/main`.
+- Bật trong **Chỉnh sửa và đề xuất → Vuốt lên để nhập từ** với **Đề xuất từ** đang bật. Nhãn gợi ý nằm trên phím chữ. Khi vuốt, nhãn theo chuyển động dọc rồi mờ dần lúc chèn. Dự đoán dùng từ điển và 169 mục ngữ cảnh biên soạn cục bộ, kèm thống kê cá nhân nếu đã bật học. Tính năng bỏ qua các trường mật khẩu, email, URL, chế độ riêng tư và trường yêu cầu tắt gợi ý.
+- Build APK debug, 123 kiểm thử JVM, lint 0 lỗi và hai kiểm thử trên Android Emulator. Đã xác nhận vuốt tiếp từ sau dấu cách, thay tiền tố đang gõ và Telex thông thường. Chưa có số liệu độ mượt trên điện thoại thật hay so sánh độ chính xác trực tiếp với Laban Key.
+
 ## Giai đoạn hiện tại / Đã làm
 - User yêu cầu lần lượt bộ gõ→học/gợiý→kích thước→dịch; sau đó chê bố cục dịch lớn và yêu cầu Space theo ngôn ngữ. Đã triển khai, build/test và cài Redmi.
 - Telex/VNI chuyển â↔ă/ô↔ơ/ư/ươ/d→đ trễ,6tones/case/restore/undo/escape; laamsw→lắm, yeue/yeeu→yêu, lội kéo dài không chạy dấu. Native19/19 ở0.5.0, engine không đổi0.5.1.

@@ -1,5 +1,6 @@
 package dev.luma.keyboard.ui
 
+import android.animation.ValueAnimator
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.*
@@ -17,6 +18,7 @@ import dev.luma.keyboard.emoji.EmojiRepository
 import dev.luma.keyboard.R
 import dev.luma.keyboard.diagnostics.ImePerformance
 import dev.luma.keyboard.engine.EditorPolicy
+import dev.luma.keyboard.engine.FlickWord
 import dev.luma.keyboard.engine.StrokePoint
 import dev.luma.keyboard.engine.TouchDecoder
 import dev.luma.keyboard.engine.TouchKey
@@ -29,6 +31,7 @@ class IosKeyboardView(context: Context) : View(context) {
     var onKey: (String) -> Unit = {}
     var onFeedback: () -> Unit = {}
     var onGlide: (List<StrokePoint>)->Unit = {}
+    var onFlickWord: (FlickWord) -> Boolean = { false }
     var preferences = KeyboardPreferences(); private set
     var policy = EditorPolicy(1); private set
     var shifted = false; private set
@@ -56,6 +59,13 @@ class IosKeyboardView(context: Context) : View(context) {
     private var candidateKeyCount=0
     private var renderConfiguration=resources.configuration.hashCode()
     private val glideStroke=ArrayList<StrokePoint>()
+    private var flickWords=emptyList<FlickWord>()
+    private data class FlickLabel(val suggestion: FlickWord, val bounds: RectF)
+    private var flickLabels=emptyList<FlickLabel>()
+    private data class FlyingWord(val text: String, val x: Float, val y: Float)
+    private var flyingWord: FlyingWord?=null
+    private var flight: ValueAnimator?=null
+    private val flickAccessibilityAction=generateViewId()
     private val keys = ArrayList<DrawKey>(64)
     private data class DrawKey(val value: String, val label: String, val bounds: RectF, val special: Boolean = false) {
         val upperLabel=label.uppercase(Locale.ROOT)
@@ -63,7 +73,8 @@ class IosKeyboardView(context: Context) : View(context) {
     private data class Press(var index: Int, val startX: Float, val startY: Float,
         var x: Float, var y: Float, var cursor: Boolean = false, var handled: Boolean = false,
         var alternatives: List<String> = emptyList(), var alternativeIndex: Int = 0, var job: Runnable? = null,
-        val origin: String="",val physical: String=origin,var gliding: Boolean=false,var selectedValue: String=origin,var flicked: Boolean=false,var categoryDrag: Boolean=false)
+        val origin: String="",val physical: String=origin,var gliding: Boolean=false,var selectedValue: String=origin,var flicked: Boolean=false,var categoryDrag: Boolean=false,
+        val prediction: FlickLabel?=null,var predictionLift: Float=0f,var predictionArmed: Boolean=false)
     private val presses = LinkedHashMap<Int, Press>()
     private val handler = Handler(Looper.getMainLooper())
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -88,6 +99,10 @@ class IosKeyboardView(context: Context) : View(context) {
     private val referenceScale get() = if(resources.configuration.orientation==Configuration.ORIENTATION_LANDSCAPE || referenceWidth==0) 1f else (min(referenceWidth.toFloat(),450*dp)/(375*dp)).coerceIn(.9f,1.2f)
     private val unit get() = dp*referenceScale
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
+    private val flickThreshold get()=max(touchSlop+2*dp,min(24*dp,rowHeight*.52f))
+    private val showFlickWords get()=preferences.options.flickWords && preferences.options.suggestWords &&
+        preferences.language.vietnamese && policy.smartTyping && !policy.noLearning &&
+        mode==LayoutMode.LETTERS && !searching && !translationMode
     private val dark get() = when(preferences.theme) {
         KeyboardTheme.DARK -> true; KeyboardTheme.LIGHT -> false
         else -> resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
@@ -152,6 +167,19 @@ class IosKeyboardView(context: Context) : View(context) {
             invalidate()
         }
     }
+    fun setFlickWords(words: List<FlickWord>) {
+        if(words==flickWords)return
+        flickWords=words
+        refreshFlickLabels()
+        invalidate()
+        sendAccessibilityEvent(AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED)
+    }
+
+    private fun refreshFlickLabels() {
+        flickLabels=if(showFlickWords)flickWords.mapNotNull { suggestion ->
+            keys.firstOrNull { it.value.singleOrNull()==suggestion.key }?.let { FlickLabel(suggestion,it.bounds) }
+        } else emptyList()
+    }
     private fun candidateKeys(): List<DrawKey> {
         if(!conversionStrip || width==0)return emptyList()
         val extra=if(candidates.size>3)36*unit else 0f
@@ -187,6 +215,7 @@ class IosKeyboardView(context: Context) : View(context) {
         ImePerformance.event(1)
         bodyCache?.invalidate()
         keys.clear()
+        flickLabels=emptyList()
         touchDecoder=TouchDecoder(emptyList())
         candidateKeyCount=0
         if(width == 0) return
@@ -254,6 +283,7 @@ class IosKeyboardView(context: Context) : View(context) {
         }
         if(searching) add("ABC","ABC",boardLeft,bottom,48*dp,footerHeight,true)
         if(mode==LayoutMode.LETTERS && !searching)touchDecoder=TouchDecoder(keys.mapNotNull {key -> key.value.singleOrNull()?.takeIf {it.isLetter()}?.let {TouchKey(it,key.bounds.left,key.bounds.top,key.bounds.right,key.bounds.bottom)} })
+        refreshFlickLabels()
         ensurePressCapacity()
     }
     private fun ensurePressCapacity(){if(pressedKeys.size<keys.size)pressedKeys=BooleanArray(keys.size)}
@@ -305,7 +335,7 @@ class IosKeyboardView(context: Context) : View(context) {
                     if(i==p.alternativeIndex) { paint.color=Color.rgb(0,122,255); rect.set(bubble.left+i*cell,bubble.top,bubble.left+(i+1)*cell,bubble.bottom); canvas.drawRoundRect(rect,6*dp,6*dp,paint) }
                     text(canvas,if(shifted) s.uppercase() else s,bubble.left+(i+.5f)*cell,bubble.centerY(),23f,if(i==p.alternativeIndex) Color.WHITE else foregroundColor)
                 }
-            } else if(preferences.preview && !policy.password && key.value.length==1 && !p.cursor && !p.gliding) {
+            } else if(preferences.preview && !policy.password && key.value.length==1 && !p.cursor && !p.gliding && p.predictionLift==0f && !p.predictionArmed) {
                 rect.set(key.bounds.centerX()-25*dp,max(0f,key.bounds.top-48*dp),key.bounds.centerX()+25*dp,key.bounds.top+6*dp)
                 paint.color=keyColor; canvas.drawRoundRect(rect,8*dp,8*dp,paint)
                 text(canvas,if(shifted) key.upperLabel else key.label,rect.centerX(),rect.centerY(),30f,foregroundColor)
@@ -315,6 +345,61 @@ class IosKeyboardView(context: Context) : View(context) {
             paint.color=Color.argb(180,0,122,255);paint.style=Paint.Style.STROKE;paint.strokeWidth=3*unit
             iconPath.reset();glideStroke.forEachIndexed { i,p -> val x=boardLeft+p.x*boardWidth/10;val y=topHeight+alphabetOffset+(p.y+.5f)*rowHeight;if(i==0)iconPath.moveTo(x,y)else iconPath.lineTo(x,y) }
             canvas.drawPath(iconPath,paint);paint.style=Paint.Style.FILL
+        }
+        if(showFlickWords && !cursor)drawFlickWords(canvas)
+    }
+
+    private fun flickText(word: String)=when {
+        capsLock -> word.uppercase(Locale.ROOT)
+        shifted -> word.replaceFirstChar { it.titlecase(Locale.ROOT) }
+        else -> word
+    }
+
+    private fun drawFlickWords(canvas: Canvas) {
+        val active=presses.values.firstOrNull { it.predictionLift>0f && it.prediction!=null }
+        val activeLabel=active?.prediction
+        val color=if(dark)Color.rgb(175,213,255) else Color.rgb(18,67,125)
+        for(label in flickLabels) {
+            if(label.suggestion==activeLabel?.suggestion)continue
+            val b=label.bounds
+            val y=max(6*unit,b.top+3*unit)
+            text(canvas,flickText(label.suggestion.word),b.centerX(),y,11f,color,b.width()-4*unit,min(12*unit,b.height()*.32f))
+        }
+        if(active!=null && activeLabel!=null) {
+            val alpha=((active.predictionLift-touchSlop)/(flickThreshold-touchSlop)).coerceIn(.2f,1f)
+            drawFlyingWord(canvas,flickText(activeLabel.suggestion.word),activeLabel.bounds.centerX(),flickY(activeLabel,active.predictionLift),alpha)
+        }
+        val launched=flyingWord
+        val progress=flight?.animatedFraction ?: 1f
+        if(launched!=null && progress<1f) {
+            val lift=min(32*unit,launched.y-7*unit)
+            drawFlyingWord(canvas,launched.text,launched.x,launched.y-lift*progress,1-progress)
+        }
+    }
+
+    private fun flickY(label: FlickLabel,lift: Float) =
+        max(14*unit,label.bounds.centerY()-lift*.72f)
+
+    private fun drawFlyingWord(canvas: Canvas,word: String,x: Float,y: Float,alpha: Float) {
+        paint.textSize=15*frameUnit
+        val w=min(boardWidth,paint.measureText(word)+24*unit)
+        val center=x.coerceIn(boardLeft+w/2,boardLeft+boardWidth-w/2)
+        paint.color=Color.argb((alpha*255).roundToInt(),15,90,174)
+        canvas.drawRoundRect(center-w/2,y-13*unit,center+w/2,y+13*unit,10*unit,10*unit,paint)
+        text(canvas,word,center,y,15f,Color.argb((alpha*255).roundToInt(),255,255,255),w-12*unit,19*unit)
+    }
+
+    private fun animateAcceptedWord(word: String,label: FlickLabel,lift: Float) {
+        if(android.os.Build.VERSION.SDK_INT>=26 && !ValueAnimator.areAnimatorsEnabled())return
+        flight?.cancel()
+        flyingWord=FlyingWord(word,label.bounds.centerX(),flickY(label,lift))
+        flight=ValueAnimator.ofFloat(0f,1f).apply {
+            duration=180
+            addUpdateListener {
+                if(it.animatedFraction>=1f)flyingWord=null
+                postInvalidateOnAnimation()
+            }
+            start()
         }
     }
     private fun drawKey(canvas: Canvas,key: DrawKey,pressed: Boolean,cursor: Boolean,shadow: Boolean=true) {
@@ -375,7 +460,8 @@ class IosKeyboardView(context: Context) : View(context) {
         paint.textSize=pixels
         val width=paint.measureText(s)
         if(width>maxWidth && width>0)pixels*=maxWidth.coerceAtLeast(1f)/width
-        if(pixels!=lastTextSize){paint.textSize=pixels;lastTextSize=pixels;lastTextOffset=-(paint.ascent()+paint.descent())/2}
+        if(paint.textSize!=pixels)paint.textSize=pixels
+        if(pixels!=lastTextSize){lastTextSize=pixels;lastTextOffset=-(paint.ascent()+paint.descent())/2}
         c.drawText(s,x,y+lastTextOffset,paint)
     }
     private fun icon(c: Canvas,name: String,x: Float,y: Float,color: Int) {
@@ -414,11 +500,39 @@ class IosKeyboardView(context: Context) : View(context) {
         val left=(key.bounds.centerX()-20*dp).coerceIn(0f,max(0f,width-w))
         return RectF(left,max(0f,key.bounds.top-50*dp),left+w,max(0f,key.bounds.top-50*dp)+48*dp)
     }
+    private fun upwardDistance(p: Press,x: Float,y: Float): Float {
+        val lift=p.startY-y
+        return if(lift>0f && abs(x-p.startX)<=lift*.65f)lift else 0f
+    }
+
+    private fun trackPrediction(p: Press,x: Float,y: Float): Boolean {
+        if(p.prediction==null || p.gliding || p.flicked || p.handled || !showFlickWords)return false
+        val lift=upwardDistance(p,x,y)
+        val tracking=p.predictionArmed || lift>touchSlop
+        p.predictionLift=if(tracking)lift else 0f
+        if(tracking) {
+            p.job?.let(handler::removeCallbacks)
+            if(lift>=flickThreshold)p.predictionArmed=true
+        }
+        return tracking
+    }
+
+    private fun finishPrediction(p: Press,x: Float,y: Float): Boolean {
+        val label=p.prediction ?: return false
+        val tracking=trackPrediction(p,x,y)
+        if(!p.predictionArmed)return tracking
+        if(showFlickWords && p.predictionLift>=flickThreshold && label.suggestion in flickWords) {
+            val displayed=flickText(label.suggestion.word)
+            if(onFlickWord(label.suggestion))animateAcceptedWord(displayed,label,p.predictionLift)
+        }
+        return true
+    }
+
     override fun onTouchEvent(event: MotionEvent): Boolean {
         when(event.actionMasked) {
             MotionEvent.ACTION_DOWN,MotionEvent.ACTION_POINTER_DOWN -> {
                 val i=event.actionIndex;val physical=hit(event.getX(i),event.getY(i));if(physical<0)return true
-                if(presses.values.any { it.cursor || it.alternatives.isNotEmpty() || it.gliding }) return true
+                if(presses.values.any { it.cursor || it.alternatives.isNotEmpty() || it.gliding || it.predictionLift>0f || it.predictionArmed }) return true
                 // Rollover preserves key-down order when thumbs overlap and lift in reverse order.
                 for(previous in presses.values) {
                     if(!previous.handled) {
@@ -427,7 +541,9 @@ class IosKeyboardView(context: Context) : View(context) {
                     }
                 }
                 val index=hitTap(event.getX(i),event.getY(i),physical)
-                val p=Press(index,event.getX(i),event.getY(i),event.getX(i),event.getY(i),origin=keys[index].value,physical=keys[physical].value); val id=event.getPointerId(i)
+                val physicalKey=keys[physical]
+                val prediction=if(showFlickWords && presses.isEmpty())flickLabels.firstOrNull { it.bounds===physicalKey.bounds } else null
+                val p=Press(index,event.getX(i),event.getY(i),event.getX(i),event.getY(i),origin=keys[index].value,physical=physicalKey.value,prediction=prediction); val id=event.getPointerId(i)
                 glideStroke.clear()
                 presses[id]=p; onFeedback()
                 if(keys[index].value=="DELETE") { activate("DELETE");p.handled=true }
@@ -446,6 +562,8 @@ class IosKeyboardView(context: Context) : View(context) {
                         if(steps!=0) { onKey("CURSOR:${steps.coerceIn(-8,8)}");p.x+=steps*10*dp }
                     } else if(p.alternatives.isNotEmpty()) {
                         val b=alternativeBounds(p);p.alternativeIndex=((x-b.left)/(b.width()/p.alternatives.size)).toInt().coerceIn(0,p.alternatives.lastIndex)
+                    } else if(trackPrediction(p,x,y)) {
+                        // Hold a mostly vertical upward stroke for the word above its starting key.
                     } else if(preferences.options.flickSymbols && !p.gliding && mode==LayoutMode.LETTERS && !searching && KeyboardLayout.symbolFor(p.physical)!=null && (p.flicked || (y-p.startY>preferences.options.flickThreshold*dp && abs(x-p.startX)<(y-p.startY)*.6f))) {
                         p.flicked=true;p.index=keys.indexOfFirst {it.value==p.physical};p.selectedValue="LITERAL:${KeyboardLayout.symbolFor(p.physical)}";p.job?.let(handler::removeCallbacks)
                     } else if(preferences.options.flickSymbols && !p.gliding && mode==LayoutMode.LETTERS && !searching && KeyboardLayout.symbolFor(p.physical)!=null && y>p.startY && abs(x-p.startX)<(y-p.startY)*.6f) {
@@ -468,13 +586,14 @@ class IosKeyboardView(context: Context) : View(context) {
                 if(p?.gliding==true) { onGlide(glideStroke.toList());glideStroke.clear() }
                 if(p!=null && !p.cursor && !p.handled) {
                     if(p.alternatives.isNotEmpty()) { onKey("LITERAL:"+if(shifted) p.alternatives[p.alternativeIndex].uppercase() else p.alternatives[p.alternativeIndex]) }
-                    else if(p.selectedValue.isNotEmpty()) activate(p.selectedValue)
+                    else if(!finishPrediction(p,event.getX(event.actionIndex),event.getY(event.actionIndex)) && p.selectedValue.isNotEmpty()) activate(p.selectedValue)
                 }
                 if(event.actionMasked==MotionEvent.ACTION_UP) performClick()
             }
             MotionEvent.ACTION_CANCEL -> cancelTouches()
         }
-        invalidate();return true
+        if(event.actionMasked==MotionEvent.ACTION_MOVE)postInvalidateOnAnimation() else invalidate()
+        return true
     }
     private fun scheduleLongPress(id: Int,p: Press) {
         val job=object: Runnable { override fun run() {
@@ -515,7 +634,7 @@ class IosKeyboardView(context: Context) : View(context) {
         invalidate();sendAccessibilityEvent(AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED)
     }
     private fun updateEmoji() { emojiResults=(if(searching || query.isNotBlank()) repository?.search(query) else repository?.group(group,preferences.recentEmoji))?.map { it.glyph } ?: emptyList() }
-    private fun cancelTouches() { presses.values.forEach { it.job?.let(handler::removeCallbacks) }; presses.clear();glideStroke.clear();invalidate() }
+    private fun cancelTouches() { presses.values.forEach { it.job?.let(handler::removeCallbacks) }; presses.clear();glideStroke.clear();flight?.cancel();flight=null;flyingWord=null;invalidate() }
     override fun onDetachedFromWindow() { cancelTouches();super.onDetachedFromWindow() }
     override fun performClick(): Boolean { super.performClick();return true }
 
@@ -535,6 +654,9 @@ class IosKeyboardView(context: Context) : View(context) {
                 val location=IntArray(2);getLocationOnScreen(location)
                 setBoundsInScreen(Rect((location[0]+key.bounds.left).toInt(),(location[1]+key.bounds.top).toInt(),(location[0]+key.bounds.right).toInt(),(location[1]+key.bounds.bottom).toInt()))
                 addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_CLICK)
+                flickLabels.firstOrNull { it.bounds===key.bounds }?.let {
+                    addAction(AccessibilityNodeInfo.AccessibilityAction(flickAccessibilityAction,"Nhập ${flickText(it.suggestion.word)}"))
+                }
                 addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_ACCESSIBILITY_FOCUS)
                 addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_CLEAR_ACCESSIBILITY_FOCUS)
                 isAccessibilityFocused=hovered==virtualViewId
@@ -544,6 +666,12 @@ class IosKeyboardView(context: Context) : View(context) {
             val key=keys.getOrNull(virtualViewId) ?: return false
             when(action) {
                 AccessibilityNodeInfo.ACTION_CLICK -> { activate(key.value);onFeedback();return true }
+                flickAccessibilityAction -> {
+                    val word=flickLabels.firstOrNull { it.bounds===key.bounds }?.suggestion ?: return false
+                    if(!onFlickWord(word))return false
+                    onFeedback()
+                    return true
+                }
                 AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS -> { hovered=virtualViewId;sendVirtualEvent(virtualViewId,AccessibilityEvent.TYPE_VIEW_ACCESSIBILITY_FOCUSED);invalidate();return true }
                 AccessibilityNodeInfo.ACTION_CLEAR_ACCESSIBILITY_FOCUS -> { hovered=-1;sendVirtualEvent(virtualViewId,AccessibilityEvent.TYPE_VIEW_ACCESSIBILITY_FOCUS_CLEARED);invalidate();return true }
             }

@@ -45,6 +45,7 @@ class LearningContext {
 /** Accent-insensitive completion and local context reranking; legacy correction remains conservative. */
 class ContextSuggestions(words: List<LexiconWord>,private val base: WordSuggestions=WordSuggestions(words)) {
     private val frequencies=words.associate {it.text.lowercase(Locale.ROOT) to it.frequency}
+    private val commonWords=words.sortedByDescending {it.frequency}.take(32).map {it.text}
     private val completions=buildMap<String,List<String>> {
         words.sortedByDescending {it.frequency}.forEach {word ->
             val folded=TypingMemory.fold(word.text)
@@ -54,25 +55,35 @@ class ContextSuggestions(words: List<LexiconWord>,private val base: WordSuggesti
             }
         }
     }
-    fun advise(raw: String,personal: List<PersonalWord>,memory: TypingMemory,language: String,previous: String?,blocked: Boolean=true,checkActive: ()->Unit={}): WordAdvice {
+    fun advise(raw: String,personal: List<PersonalWord>,memory: TypingMemory,language: String,previous: String?,blocked: Boolean=true,
+        nextWords: List<String>?=null,checkActive: ()->Unit={}): WordAdvice {
         val original=base.advise(raw,personal,blocked,checkActive)
         val folded=TypingMemory.fold(raw)
         val learned=memory.words.filter {it.language==language && (it.count>=2 || it.word in frequencies)}
         val counts=learned.associate {it.word to it.count}
         val context=memory.pairs.filter {it.language==language && it.previous==previous && it.count>=2}.associate {it.word to it.count}
+        val contextRanks=nextWords.orEmpty().filter {TypingMemory.fold(it).startsWith(folded)}
+            .mapIndexed { index, word -> word to (16f-index*2f).coerceAtLeast(0f) }.toMap()
         checkActive()
+        val fallback=if(raw.isEmpty() && nextWords!=null)commonWords else emptyList()
         val choices=(personal.filter {raw.isNotEmpty() && TypingMemory.fold(it.word).startsWith(folded)}.map {it.word}+
             learned.filter {raw.isEmpty() || TypingMemory.fold(it.word).startsWith(folded)}.map {it.word}+
-            original.words+completions[folded].orEmpty()+if(raw.isEmpty())context.keys else emptySet())
+            original.words+completions[folded].orEmpty()+contextRanks.keys+fallback+
+            if(raw.isEmpty())context.keys else emptySet())
             .filter {(!blocked || !WordSuggestions.offensive(it)) && !it.equals(raw,true)}.distinctBy {it.lowercase(Locale.ROOT)}
         val ranked=choices.sortedByDescending {
             val lower=it.lowercase(Locale.ROOT)
             (frequencies[lower] ?: 0f)+(counts[lower]?.let {n-> kotlin.math.ln(1f+n)*3f} ?: 0f)+
-                (context[lower]?.let {n-> 6f+kotlin.math.ln(1f+n)*3f} ?: 0f)+
+                (context[lower]?.let {n-> (if(nextWords!=null)14f else 6f)+kotlin.math.ln(1f+n)*3f} ?: 0f)+
+                (contextRanks[lower] ?: 0f)+
                 (if(raw.isNotEmpty() && it.startsWith(raw,true))2f else 0f)+
                 (if(personal.any {p->p.word.equals(it,true)})5f else 0f)
         }
         val result=(if(raw.isEmpty())ranked.take(3) else listOf(raw)+ranked.take(2)).map {WordSuggestions.preserveCase(raw,it)}.distinctBy {it.lowercase(Locale.ROOT)}
-        return original.copy(words=result,misspelled=original.misspelled && raw.lowercase(Locale.ROOT) !in counts)
+        return original.copy(
+            words=result,
+            misspelled=original.misspelled && raw.lowercase(Locale.ROOT) !in counts,
+            flickWords=if(nextWords!=null)FlickWord.place(raw,folded,ranked) else emptyList()
+        )
     }
 }

@@ -110,6 +110,16 @@ class InputSession(private val port: EditorPort) {
         if(text.isEmpty()) port.finish()
         if(!capsLock) shifted=false
     }
+
+    /** Android replaces the composing range and inserts the separator with one editor operation. */
+    fun acceptSuggestion(text: String): Boolean {
+        if(!port.commit("$text "))return false
+        composer.clear()
+        externalWord="";compositionText="";mayReopen=false
+        lastSpaceAt=0;punctuationSpace=false;correctionUndo=null
+        refreshCaps()
+        return true
+    }
     fun rememberCorrection(original: String,replacement: String) { correctionUndo=(replacement+" ") to original }
     fun selectionChanged() { finish();mayReopen=true; lastSpaceAt = 0;punctuationSpace=false;correctionUndo=null; refreshCaps() }
     fun move(direction: Int) { finish();mayReopen=true; lastSpaceAt = 0;punctuationSpace=false; port.moveCursor(direction); refreshCaps() }

@@ -91,6 +91,12 @@ Tiến độ mới nhất:0.5.1/code14 release đã cài Redmi;120unit/build/lin
 - [x] Nâng chất lượng gợi ý Việt/Anh: không phân biệt hoa thường khi khử trùng, ưu tiên chữ/từ đang gõ và dấu tiếng Việt, tách completion/correction/next-word; test corpus và tránh tự sửa quá tay.
 - [~] Tích hợp tối ưu/QA: worker+snapshot/generation, reset ngữ cảnh khi đổi field/con trỏ/ngôn ngữ/undo, ranking bounded không quét history trên UI, DataStore writer coalesce; native Redmi dữ liệu lumina tổng hợp đã học→lưu qua mở lại→gợi ý→clear0từ, restoredOFF; batch IO250ms/32events và boundedchannel128, flow decode Default, epoch stale tests đạt. Chưa baseline/profile jank với model lớn, chưa corpus quality/human accuracy.
 
+### Nhánh tùy biến `feature/flick-predictions`
+
+- [x] Gợi ý trên phím chữ và vuốt lên để chèn từ tiếng Việt kèm dấu cách. Hỗ trợ Telex/VNI, công tắc riêng mặc định tắt, dự đoán ngoại tuyến theo từ đứng trước, ưu tiên tần suất cá nhân khi người dùng bật học.
+- [x] Kiểm thử gõ thường, vuốt xuống ký hiệu, từ gợi ý đổi trong lúc vuốt và trường riêng tư. Kiểm thử trên Android Emulator với thao tác vuốt vào trình soạn thảo Android, cả sau dấu cách lẫn khi đang gõ tiền tố.
+- [ ] Đo hiệu ứng trên điện thoại thật và so sánh độ chính xác với Laban Key trên cùng bộ câu chưa dùng để biên soạn dữ liệu.
+
 ## Tùy chỉnh kích thước — user yêu cầu làm kỹ sau bộ gõ/gợi ý
 116tests/build/lint release đạt. Mới kiểm tra tự động dọc/ngang min/max/một tay/giới hạn parent/persistence, native còn ở gói tích hợp.
 - [x] Tách chiều cao dọc/ngang, kích thước/độ thoáng mặt phím và cỡ chữ; UI live preview/reset, lưu DataStore và áp dụng ngay không đổi nhầm hitbox/phím đặc biệt.
